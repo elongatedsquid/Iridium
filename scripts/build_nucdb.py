@@ -202,7 +202,6 @@ def fetch_iaea_cached(cache_dir: pathlib.Path, key: str, query: str, retries: in
 def compute_daughter_id(z: int, n: int, decay_mode: str) -> int:
     """Compute ground-state daughter NuclideId from parent (Z, N) and IAEA decay mode string."""
     m = decay_mode.strip().upper()
-    a = z + n
     if m == "A":
         dz, dn = -2, -2
     elif m == "B-":
@@ -217,22 +216,30 @@ def compute_daughter_id(z: int, n: int, decay_mode: str) -> int:
         dz, dn = -1, 0
     elif m == "2P":
         dz, dn = -2, 0
+    elif m == "3P":
+        dz, dn = -3, 0
     elif m == "N":
         dz, dn = 0, -1
     elif m == "2N":
         dz, dn = 0, -2
+    elif m == "3N":
+        dz, dn = 0, -3
     elif m == "IT":
         dz, dn = 0, 0
     elif m == "B-N":
         dz, dn = 1, -2
-    elif m == "B-2N":
-        dz, dn = 1, -3
     elif m == "B-A":
         dz, dn = -1, -3
     elif m in {"ECP", "B+P"}:
         dz, dn = -2, 1
     elif m in {"ECA", "B+A"}:
         dz, dn = -3, -1
+    elif (bm_kn := re.fullmatch(r"B-(\d+)N", m)):
+        k = int(bm_kn.group(1))
+        dz, dn = 1, -(1 + k)
+    elif (ec_kp := re.fullmatch(r"(?:EC|B\+)(\d+)P", m)):
+        k = int(ec_kp.group(1))
+        dz, dn = -(1 + k), 1
     else:
         return 0
     nz, nn = z + dz, n + dn
@@ -299,6 +306,8 @@ def load_iaea_ground_states(
             if "B+" in mu or "EC" in mu:
                 has_bp = True
             d_id = compute_daughter_id(z, n, mode)
+            if d_id == nid:
+                continue
             daughters.append(BranchRec(daughter_id=d_id, branching_pct=br, mode=mode))
 
         authors = (row.get("ENSDFauthors") or "").strip()
@@ -477,12 +486,29 @@ def parse_iaea_decay_rads(
     nubase_isomers: list[tuple[int, float]] | None = None,
 ) -> dict[int, NuclideRec]:
     """Parse IAEA `decay_rads` CSVs (g, a, bm, bp, e) for one (Z, A) into ground + isomer records."""
-    by_level: dict[float, dict] = {}
+    by_level: dict[tuple[float, str], dict] = {}
 
-    def ensure_bucket(p_en: float, hl_s: float, hl_err: float, authors: str, cutoff: str, d_mode: str, d_br: float, dz_s: str, dn_s: str) -> dict:
+    def ensure_bucket(
+        p_en: float,
+        p_shift: str,
+        hl_s: float,
+        hl_err: float,
+        authors: str,
+        cutoff: str,
+        d_mode: str,
+        d_br: float,
+        dz_s: str,
+        dn_s: str,
+    ) -> dict:
         if not math.isfinite(p_en) or p_en < 0.0:
             p_en = 0.0
-        lvl_key = 0.0 if p_en < 0.01 else round(p_en, 1)
+        lvl_en = 0.0 if p_en < 0.01 else round(p_en, 1)
+        shift = p_shift.strip().upper()
+        # A ground state cannot undergo isomeric transition (IT) to itself;
+        # if both p_energy and p_energy_shift are missing on an IT row, bucket it as an isomer.
+        if lvl_en == 0.0 and not shift and d_mode.strip().upper() == "IT":
+            shift = "IT"
+        lvl_key = (lvl_en, shift)
         bucket = by_level.setdefault(
             lvl_key,
             {
@@ -529,6 +555,7 @@ def parse_iaea_decay_rads(
             dn_s = (row.get("d_n") or "").strip()
             bucket = ensure_bucket(
                 parse_float(row.get("p_energy"), 0.0),
+                (row.get("p_energy_shift") or "").strip(),
                 parse_float(row.get("half_life_sec")),
                 clean_unc(parse_float(row.get("unc_hls"))),
                 (row.get("ensdf_authors") or "").strip(),
@@ -578,6 +605,7 @@ def parse_iaea_decay_rads(
         idx_max = col.get("max_energy", -1)
         idx_eec = col.get("energy_ec", -1)
         idx_pe = col.get("p_energy", -1)
+        idx_pes = col.get("p_energy_shift", -1)
         idx_hls = col.get("half_life_sec", -1)
         idx_uhls = col.get("unc_hls", -1)
         idx_dec = col.get("decay", -1)
@@ -614,6 +642,7 @@ def parse_iaea_decay_rads(
             i_err = clean_unc(parse_float(cell(r, idx_unc_ib)))
             bucket = ensure_bucket(
                 parse_float(cell(r, idx_pe), 0.0),
+                cell(r, idx_pes),
                 parse_float(cell(r, idx_hls)),
                 clean_unc(parse_float(cell(r, idx_uhls))),
                 cell(r, idx_auth),
@@ -646,6 +675,7 @@ def parse_iaea_decay_rads(
             dn_s = (row.get("d_n") or "").strip()
             bucket = ensure_bucket(
                 parse_float(row.get("p_energy"), 0.0),
+                (row.get("p_energy_shift") or "").strip(),
                 parse_float(row.get("half_life_sec")),
                 clean_unc(parse_float(row.get("unc_hls"))),
                 (row.get("ensdf_authors") or "").strip(),
@@ -675,13 +705,16 @@ def parse_iaea_decay_rads(
         ingest_electrons(e_csv)
 
     out: dict[int, NuclideRec] = {}
-    isomer_levels = sorted(k for k in by_level.keys() if k > 0.0)
-    level_to_isomer: dict[float, int] = {0.0: 0}
+    isomer_levels = sorted(k for k in by_level.keys() if k != (0.0, ""))
+    level_to_isomer: dict[tuple[float, str], int] = {(0.0, ""): 0}
     used_isomers: set[int] = set()
 
-    # Match excited parent levels to official NUBASE2020 isomer indices first
+    # Match excited parent levels with known numerical energy to official NUBASE2020 isomer indices first
     if nubase_isomers:
-        for lvl in isomer_levels:
+        for lvl_key in isomer_levels:
+            lvl, shift = lvl_key
+            if shift or lvl <= 0.0:
+                continue
             best_iso = None
             best_diff = math.inf
             tol = max(15.0, 0.05 * lvl)
@@ -693,18 +726,18 @@ def parse_iaea_decay_rads(
                     best_diff = diff
                     best_iso = iso
             if best_iso is not None:
-                level_to_isomer[lvl] = best_iso
+                level_to_isomer[lvl_key] = best_iso
                 used_isomers.add(best_iso)
 
-    # Fallback sequential numbering for any unmatched excited levels
+    # Fallback sequential numbering for any unmatched or shifted (0+X, 0+Y) excited levels
     next_iso = 1
-    for lvl in isomer_levels:
-        if lvl in level_to_isomer:
+    for lvl_key in isomer_levels:
+        if lvl_key in level_to_isomer:
             continue
         while next_iso in used_isomers:
             next_iso += 1
         if next_iso <= 255:
-            level_to_isomer[lvl] = next_iso
+            level_to_isomer[lvl_key] = next_iso
             used_isomers.add(next_iso)
             next_iso += 1
 
@@ -725,6 +758,7 @@ def parse_iaea_decay_rads(
         daughters = [
             BranchRec(daughter_id=d_id, branching_pct=br, mode=mode)
             for (mode, d_id), br in b["branches"].items()
+            if d_id != nid
         ]
         ems = b["emissions"]
         ems.sort(key=lambda x: x.energy_kev)

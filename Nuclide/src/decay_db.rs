@@ -701,4 +701,131 @@ mod tests {
         assert!((cs137_nuc.half_life::<TotalDecay>() - cs137_rec.half_life_s().value).abs() < 1.0);
         assert!((cs137_nuc.am() - cs137_rec.atomic_mass_u().value).abs() < 1e-6);
     }
+
+    fn assert_db_integrity(db: &DecayDb, allow_fission_none: bool) {
+        use std::collections::{HashMap, HashSet};
+
+        let mut adj: HashMap<NuclideId, Vec<NuclideId>> = HashMap::with_capacity(db.len());
+        let mut all_ids: HashSet<NuclideId> = HashSet::with_capacity(db.len());
+
+        for rec in db.iter() {
+            let id = rec.id();
+            assert!(all_ids.insert(id), "duplicate NuclideId {id}");
+            assert!(!rec.citation().trim().is_empty(), "{id} has empty citation");
+
+            let hl = rec.half_life_s().value;
+            assert!(!hl.is_finite() || hl > 0.0, "{id} has non-positive half-life {hl}");
+            let am = rec.atomic_mass_u().value;
+            assert!(!am.is_finite() || am > 0.0, "{id} has non-positive atomic mass {am}");
+            let sa = rec.specific_activity_bq_per_g().value;
+            assert!(!sa.is_finite() || sa >= 0.0, "{id} has negative specific activity {sa}");
+
+            let mut prev_e = 0.0_f64;
+            let mut seen_ems: HashSet<(i64, i64, EmissionKind, &str)> = HashSet::new();
+            for em in rec.emissions() {
+                let e = em.energy_kev.value;
+                let i = em.intensity_pct.value;
+                assert!(e.is_finite() && e > 0.0, "{id} has invalid emission energy {e}");
+                assert!(i.is_finite() && i > 0.0, "{id} has invalid emission intensity {i}");
+                assert!(e >= prev_e, "{id} has unsorted emissions ({e} < {prev_e})");
+                prev_e = e;
+                assert!(!em.origin.trim().is_empty(), "{id} has empty emission origin");
+
+                let key = ((e * 1e4).round() as i64, (i * 1e6).round() as i64, em.kind, em.origin);
+                assert!(seen_ems.insert(key), "{id} has duplicate emission {key:?}");
+            }
+
+            let mut nexts = Vec::new();
+            for br in rec.daughters() {
+                assert!(
+                    br.branching_pct.is_finite() && br.branching_pct >= 0.0,
+                    "{id} has invalid branching_pct {}",
+                    br.branching_pct
+                );
+                match br.daughter {
+                    None => {
+                        let is_sf = br.mode.to_ascii_uppercase().contains("SF");
+                        assert!(
+                            allow_fission_none && is_sf,
+                            "{id} has unexpected None daughter for mode {:?}",
+                            br.mode
+                        );
+                    }
+                    Some(d_id) => {
+                        assert_ne!(
+                            d_id, id,
+                            "{id} has self-loop decay branch (mode={:?})",
+                            br.mode
+                        );
+                        nexts.push(d_id);
+                    }
+                }
+            }
+            adj.insert(id, nexts);
+        }
+
+        // 3-color DFS cycle detection (0 = unvisited, 1 = visiting, 2 = done)
+        let mut color: HashMap<NuclideId, u8> = HashMap::with_capacity(all_ids.len());
+        fn dfs(
+            u: NuclideId,
+            adj: &HashMap<NuclideId, Vec<NuclideId>>,
+            all_ids: &HashSet<NuclideId>,
+            color: &mut HashMap<NuclideId, u8>,
+        ) {
+            color.insert(u, 1);
+            if let Some(nbrs) = adj.get(&u) {
+                for &v in nbrs {
+                    match color.get(&v).copied().unwrap_or(0) {
+                        1 => panic!("decay-chain cycle detected: {u} -> {v}"),
+                        0 if all_ids.contains(&v) => dfs(v, adj, all_ids, color),
+                        _ => {}
+                    }
+                }
+            }
+            color.insert(u, 2);
+        }
+
+        for &id in &all_ids {
+            if color.get(&id).copied().unwrap_or(0) == 0 {
+                dfs(id, &adj, &all_ids, &mut color);
+            }
+        }
+    }
+
+    #[cfg(feature = "emissions-ddep")]
+    #[test]
+    fn ddep_db_integrity_and_acyclic() {
+        assert_db_integrity(DecayDb::ddep(), false);
+    }
+
+    #[cfg(feature = "emissions-all")]
+    #[test]
+    fn all_db_integrity_and_acyclic() {
+        let db = DecayDb::all();
+        assert_db_integrity(db, true);
+
+        // Verify previously self-looping 0+X IT isomers are now separate isomers decaying to ground state
+        for (iso_name, gs_name) in [("Br-92m", "Br-92"), ("Eu-140m", "Eu-140"), ("Tm-162m", "Tm-162")] {
+            let iso = db.get_by_name(iso_name).unwrap_or_else(|| panic!("{iso_name} missing"));
+            let gs_id = NuclideId::parse(gs_name).unwrap();
+            assert!(
+                iso.daughters().any(|b| b.daughter == Some(gs_id) && b.mode.eq_ignore_ascii_case("IT")),
+                "{iso_name} should have IT branch to {gs_name}"
+            );
+        }
+
+        // Verify exotic multi-nucleon delayed decay modes resolve to concrete daughters
+        for (parent, mode, daughter) in [
+            ("Ne-31", "B-3N", "Na-28"),
+            ("Si-23", "EC2P", "Na-21"),
+            ("S-27", "B+2P", "Al-25"),
+        ] {
+            let rec = db.get_by_name(parent).unwrap_or_else(|| panic!("{parent} missing"));
+            let d_id = NuclideId::parse(daughter).unwrap();
+            assert!(
+                rec.daughters().any(|b| b.daughter == Some(d_id) && b.mode.eq_ignore_ascii_case(mode)),
+                "{parent} should resolve {mode} -> {daughter}"
+            );
+        }
+    }
 }
