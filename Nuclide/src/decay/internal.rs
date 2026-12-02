@@ -77,7 +77,7 @@ use crate::decay::dhelper::{max,theoretical_mass,elementary_mass, decay_mode_idx
 use crate::rng::rand;
 use crate::Particle;
 use crate::constant::*;
-use Pion::{Baryon,Lepton,AntiLepton};
+use crate::particle::{AntiLepton, Baryon, Lepton};
 use crate::nuclidedata::index::SYMBOL_INDEX;
 
 
