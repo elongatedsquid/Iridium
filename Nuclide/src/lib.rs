@@ -28,6 +28,7 @@ mod traits;
 pub(crate) mod nuclidedata;
 pub(crate) mod nstruct;
 pub mod decay;
+pub mod decay_db;
 pub mod nuclide_id;
 pub mod particle;
 mod rng;
@@ -38,6 +39,10 @@ pub mod uncertain;
 
 pub use crate::traits::{ChemElement,Isotope};
 pub use crate::nstruct::Nuclide;
+pub use crate::decay_db::{
+    DataSource, DecayBranchRef, DecayDb, DecayDbError, EmissionFilter, EmissionKind,
+    EmissionMatch, EmissionRef, NuclideRecordRef, ParentLink,
+};
 pub use crate::nuclide_id::{NuclideId, NuclideIdError};
 pub use crate::particle::{AntiBaryon, AntiLepton, Baryon, Lepton, Particle};
 pub use crate::element::{Element,NuclideFraction};
