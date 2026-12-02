@@ -500,9 +500,46 @@ impl DecayDb {
         self.emissions_in_range(center_kev - hw, center_kev + hw, filter)
     }
 
+    /// Return all metastable isomers (`isomer >= 1`) of the same `(Z, A)` present in the database.
+    pub fn isomers_of(&self, id: NuclideId) -> Vec<NuclideId> {
+        let base = id.ground_state().to_raw();
+        let start = self.nuclides.partition_point(|n| n.id.to_raw() <= base);
+        let mut out = Vec::new();
+        for nuc in &self.nuclides[start..] {
+            if nuc.id.z() != id.z() || nuc.id.a() != id.a() {
+                break;
+            }
+            if !nuc.id.is_ground_state() {
+                out.push(nuc.id);
+            }
+        }
+        out
+    }
+
     /// Traverse the decay chain starting at `start` (BFS), following daughters with
     /// `branching_pct >= min_branching_pct`.
     pub fn decay_chain(&self, start: NuclideId, min_branching_pct: f64) -> Vec<NuclideId> {
+        self.walk_decay_chain(start, min_branching_pct, false)
+    }
+
+    /// Thorough decay-chain traversal: like [`Self::decay_chain`], but whenever a non-isomeric
+    /// decay reaches a ground-state daughter `(Z, A)`, also includes any metastable isomers
+    /// `(Z, A, m)` present in the database (e.g. `Th-234 -> Pa-234m`, `Cs-137 -> Ba-137m`,
+    /// `Mo-99 -> Tc-99m`).
+    pub fn decay_chain_with_isomers(
+        &self,
+        start: NuclideId,
+        min_branching_pct: f64,
+    ) -> Vec<NuclideId> {
+        self.walk_decay_chain(start, min_branching_pct, true)
+    }
+
+    fn walk_decay_chain(
+        &self,
+        start: NuclideId,
+        min_branching_pct: f64,
+        include_daughter_isomers: bool,
+    ) -> Vec<NuclideId> {
         use std::collections::{HashSet, VecDeque};
 
         let mut visited = HashSet::new();
@@ -520,6 +557,15 @@ impl DecayDb {
                         continue;
                     }
                     if let Some(d_id) = br.daughter {
+                        let is_it = br.mode.eq_ignore_ascii_case("IT")
+                            || br.mode.eq_ignore_ascii_case("I.T.");
+                        if include_daughter_isomers && !is_it && d_id.is_ground_state() {
+                            for iso in self.isomers_of(d_id) {
+                                if visited.insert(iso) {
+                                    queue.push_back(iso);
+                                }
+                            }
+                        }
                         if visited.insert(d_id) {
                             queue.push_back(d_id);
                         }
