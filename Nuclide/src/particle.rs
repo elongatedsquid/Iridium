@@ -5,6 +5,7 @@ const MEV_TO_KG: f64 = 1.782_661_921_627_897_5e-30;
 
 /// Lepton carrying kinetic energy in MeV.
 #[derive(Debug, Copy, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Lepton {
     Electron(f64),
     Muon(f64),
@@ -16,6 +17,7 @@ pub enum Lepton {
 
 /// Anti-lepton carrying kinetic energy in MeV.
 #[derive(Debug, Copy, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AntiLepton {
     Electron(f64),
     Muon(f64),
@@ -27,6 +29,7 @@ pub enum AntiLepton {
 
 /// Nucleon carrying kinetic energy in MeV.
 #[derive(Debug, Copy, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Baryon {
     Proton(f64),
     Neutron(f64),
@@ -34,6 +37,7 @@ pub enum Baryon {
 
 /// Anti-nucleon carrying kinetic energy in MeV.
 #[derive(Debug, Copy, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AntiBaryon {
     Proton(f64),
     Neutron(f64),
@@ -207,6 +211,7 @@ impl AntiBaryon {
 
 /// Generalized representation of potential decay particles.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Particle {
     /// Photon energy in MeV.
     Photon(f64),

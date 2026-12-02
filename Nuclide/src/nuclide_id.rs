@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use crate::nstruct::Nuclide;
 use crate::nuclidedata::index::SYMBOL;
+use crate::nuclidedata::lang::{Lang, NAME_DE, NAME_EN, NAME_ES, NAME_FR, NAME_PL, NAME_RU};
 
 /// Error returned when parsing a [`NuclideId`] from a string.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +97,19 @@ impl NuclideId {
     /// Chemical element symbol (e.g. `"Cs"`).
     pub fn symbol(self) -> &'static str {
         SYMBOL[(self.z() as usize) - 1]
+    }
+
+    /// Chemical element name in the requested language (e.g. `"Cesium"`).
+    pub fn element_name(self, lang: Lang) -> &'static str {
+        let idx = (self.z() as usize) - 1;
+        match lang {
+            Lang::En => NAME_EN[idx],
+            Lang::Es => NAME_ES[idx],
+            Lang::Pl => NAME_PL[idx],
+            Lang::De => NAME_DE[idx],
+            Lang::Fr => NAME_FR[idx],
+            Lang::Ru => NAME_RU[idx],
+        }
     }
 
     /// Look up the corresponding ground-state [`Nuclide`] in the built-in table.
@@ -270,6 +284,21 @@ impl From<Nuclide> for NuclideId {
     fn from(nuc: Nuclide) -> Self {
         let (z, a) = nuc.isotope();
         Self::new(z as u8, a as u16, 0).expect("valid ground-state Nuclide")
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for NuclideId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for NuclideId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
     }
 }
 

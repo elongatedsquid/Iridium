@@ -35,6 +35,7 @@ impl std::error::Error for DecayDbError {}
 
 /// Provenance of a nuclide evaluation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DataSource {
     /// LNHB / DDEP (Nucléide-Lara) metrological evaluation.
     Ddep,
@@ -59,6 +60,7 @@ impl DataSource {
 
 /// Classification of a discrete nuclear/atomic decay emission.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum EmissionKind {
     Gamma,
     XRay,
@@ -118,6 +120,7 @@ struct BranchEntry {
 
 /// Reverse parent link `(parent, branching_pct)`.
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ParentLink {
     pub parent: NuclideId,
     pub branching_pct: f64,
@@ -133,6 +136,7 @@ struct EmissionEntry {
 
 /// Borrowed view of a decay branch.
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DecayBranchRef<'a> {
     pub daughter: Option<NuclideId>,
     pub branching_pct: f64,
@@ -141,6 +145,7 @@ pub struct DecayBranchRef<'a> {
 
 /// Borrowed view of a single discrete emission line.
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct EmissionRef<'a> {
     pub energy_kev: Uncertain<f64>,
     pub intensity_pct: Uncertain<f64>,
@@ -150,6 +155,7 @@ pub struct EmissionRef<'a> {
 
 /// Result returned from an energy-window search across the database.
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct EmissionMatch<'a> {
     pub nuclide: NuclideId,
     pub source: DataSource,
@@ -175,6 +181,11 @@ pub struct NuclideRecordRef<'a> {
 impl<'a> NuclideRecordRef<'a> {
     pub const fn id(&self) -> NuclideId {
         self.entry.id
+    }
+
+    /// Look up the corresponding ground-state [`crate::Nuclide`] in the built-in table.
+    pub fn ground_nuclide(&self) -> Option<crate::Nuclide> {
+        self.entry.id.to_ground_nuclide()
     }
 
     pub const fn source(&self) -> DataSource {
@@ -625,5 +636,23 @@ mod tests {
         assert!(chain.contains(&NuclideId::parse("Ac-228").unwrap()));
         assert!(chain.contains(&NuclideId::parse("Tl-208").unwrap()));
         assert!(chain.contains(&NuclideId::parse("Pb-208").unwrap()));
+
+        // Beta-, beta+, conversion electrons, and Auger electrons present
+        let cs137_rec = db.get_by_name("Cs-137").unwrap();
+        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::BetaMinus));
+        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::ConversionElectron));
+        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::Auger));
+
+        let na22_rec = db.get_by_name("Na-22").unwrap();
+        assert!(na22_rec.emissions().any(|e| e.kind == EmissionKind::BetaPlus));
+        assert!(na22_rec.emissions().any(|e| e.kind == EmissionKind::Annihilation));
+
+        // Unified Nuclide <-> DecayDb values
+        use crate::decay::TotalDecay;
+        use crate::{ChemElement, Isotope, Nuclide};
+        let cs137_nuc = Nuclide::new("Cs-137").unwrap();
+        assert_eq!(cs137_nuc.decay_record(db).unwrap().id(), cs137_rec.id());
+        assert!((cs137_nuc.half_life::<TotalDecay>() - cs137_rec.half_life_s().value).abs() < 1.0);
+        assert!((cs137_nuc.am() - cs137_rec.atomic_mass_u().value).abs() < 1e-6);
     }
 }

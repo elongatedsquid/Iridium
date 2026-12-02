@@ -16,6 +16,8 @@ readme = "README.md"
 default = ["emissions-ddep"]
 emissions-ddep = ["dep:miniz_oxide"]
 emissions-all = ["dep:miniz_oxide"]
+serde = ["dep:serde"]
 
 [dependencies]
 miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
+serde = { version = "1", optional = true, features = ["derive"] }

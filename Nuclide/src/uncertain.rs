@@ -5,6 +5,7 @@ const AVOGADRO: f64 = 6.022_140_76e23;
 
 /// A scalar quantity with an optional 1σ symmetric uncertainty.
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Uncertain<T = f64> {
     pub value: T,
     pub uncertainty: Option<T>,

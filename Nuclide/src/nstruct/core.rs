@@ -33,6 +33,21 @@ impl std::str::FromStr for Nuclide{
   
   }
 
+#[cfg(feature = "serde")]
+impl serde::Serialize for Nuclide {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Nuclide {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::new(&s).ok_or_else(|| serde::de::Error::custom(format!("invalid nuclide {s:?}")))
+    }
+}
+
 impl Nuclide {
 
 /// Initializes a new Nuclide from  a string representation.
@@ -203,6 +218,16 @@ impl Nuclide {
             }
         }
         n_vector
+    }
+
+    /// Returns the isomer-aware [`crate::NuclideId`] for this ground-state nuclide.
+    pub fn id(&self) -> crate::NuclideId {
+        crate::NuclideId::from(*self)
+    }
+
+    /// Look up this nuclide's evaluated decay and emission record in a [`crate::DecayDb`].
+    pub fn decay_record<'a>(&self, db: &'a crate::DecayDb) -> Option<crate::NuclideRecordRef<'a>> {
+        db.get(self.id())
     }
 
     ///Returns the isospin and parity in the form of a i8 pair, one of which is negatively signed for - parity
