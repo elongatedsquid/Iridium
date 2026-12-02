@@ -34,6 +34,7 @@ AVOGADRO = 6.022_140_76e23
 LN2 = math.log(2.0)
 
 IAEA_BASE = "https://nds.iaea.org/relnsd/v1/data?"
+NUBASE2020_URL = "https://www-nds.iaea.org/amdc/ame2020/nubase_4.mas20.txt"
 USER_AGENT = "Iridium-Nuclide-Builder/1.0"
 
 # Element symbols Z = 1..=118 (matching Nuclide/src/nuclidedata/index.rs)
@@ -369,10 +370,11 @@ def load_lnhb_records(lnhb_dir: pathlib.Path | None, git_repo: pathlib.Path | No
                     parents.append(ParentRec(parent_id=p_id, branching_pct=max(br, 0.0)))
 
         emissions: list[EmissionRec] = []
+        seen_ems: set[tuple[float, float, int, str]] = set()
         for em in data.get("Emissions", []):
             e = parse_float(em.get("Energy (keV)"))
             i = parse_float(em.get("I (%)"))
-            if not (math.isfinite(e) and math.isfinite(i)):
+            if not (math.isfinite(e) and e > 0.0 and math.isfinite(i) and i > 0.0):
                 continue
             e_err = clean_unc(parse_float(em.get("Energy error (keV)")))
             i_err = clean_unc(parse_float(em.get("I error (%)")))
@@ -394,6 +396,10 @@ def load_lnhb_records(lnhb_dir: pathlib.Path | None, git_repo: pathlib.Path | No
                 kind = EM_CONVERSION_ELECTRON
             else:
                 kind = EM_OTHER
+            dedup_key = (round(e, 4), round(i, 6), kind, origin)
+            if dedup_key in seen_ems:
+                continue
+            seen_ems.add(dedup_key)
             emissions.append(EmissionRec(e, e_err, i, i_err, kind, origin))
 
         emissions.sort(key=lambda x: x.energy_kev)
@@ -412,11 +418,51 @@ def load_lnhb_records(lnhb_dir: pathlib.Path | None, git_repo: pathlib.Path | No
     return records
 
 
+def fetch_nubase2020_isomers(cache_dir: pathlib.Path) -> dict[tuple[int, int], list[tuple[int, float]]]:
+    """Download/cache official NUBASE2020 table and return (Z, A) -> [(isomer_idx, energy_kev)]."""
+    cache_file = cache_dir / "nubase_4.mas20.txt"
+    if cache_file.exists():
+        text = cache_file.read_text(encoding="utf-8", errors="replace")
+    else:
+        req = urllib.request.Request(NUBASE2020_URL, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(text, encoding="utf-8")
+
+    isomers: dict[tuple[int, int], list[tuple[int, float]]] = {}
+    for line in text.splitlines():
+        if len(line) < 54 or line.startswith("#"):
+            continue
+        a_str = line[0:3].strip()
+        z_str = line[4:7].strip()
+        iso_ch = line[7:8].strip()
+        if not (a_str.isdigit() and z_str.isdigit() and iso_ch.isdigit()):
+            continue
+        iso = int(iso_ch)
+        if iso <= 0:
+            continue
+        z, a = int(z_str), int(a_str)
+        if not (1 <= z <= 118 and a >= z):
+            continue
+        # Excitation energy in keV (columns 43..54, strip '#' systematics marker)
+        ex_str = line[42:54].strip().rstrip("#").strip()
+        ex_kev = parse_float(ex_str)
+        if math.isfinite(ex_kev) and ex_kev >= 0.0:
+            isomers.setdefault((z, a), []).append((iso, ex_kev))
+    return isomers
+
+
 def parse_iaea_decay_rads(
-    z: int, a: int, g_csv: str, a_csv: str, ground_mass: tuple[float, float]
+    z: int,
+    a: int,
+    g_csv: str,
+    a_csv: str,
+    ground_mass: tuple[float, float],
+    nubase_isomers: list[tuple[int, float]] | None = None,
 ) -> dict[int, NuclideRec]:
     """Parse IAEA `decay_rads` CSVs for one (Z, A) into ground + isomer NuclideRecs."""
-    # Group rows by parent level energy (0.0 = ground state, >0 = isomers sorted ascending)
+    # Group rows by parent level energy (0.0 = ground state, >0 = isomers)
     by_level: dict[float, dict] = {}
 
     def ingest_csv(text: str, is_alpha: bool) -> None:
@@ -427,7 +473,7 @@ def parse_iaea_decay_rads(
         for row in reader:
             e = parse_float(row.get("energy"))
             i = parse_float(row.get("intensity"))
-            if not (math.isfinite(e) and math.isfinite(i)):
+            if not (math.isfinite(e) and e > 0.0 and math.isfinite(i) and i > 0.0):
                 continue
             p_en = parse_float(row.get("p_energy"), 0.0)
             if not math.isfinite(p_en) or p_en < 0.0:
@@ -444,6 +490,7 @@ def parse_iaea_decay_rads(
                     "cutoff": (row.get("ensdf_publication_cut-off") or "").strip(),
                     "branches": {},
                     "emissions": [],
+                    "seen_ems": set(),
                 },
             )
             d_mode = (row.get("decay") or "").strip()
@@ -481,6 +528,11 @@ def parse_iaea_decay_rads(
                         origin = f"{d_sym}-{int(dz_s) + int(dn_s)}"
                     else:
                         origin = d_sym
+
+            dedup_key = (round(e, 4), round(i, 6), kind, origin)
+            if dedup_key in bucket["seen_ems"]:
+                continue
+            bucket["seen_ems"].add(dedup_key)
             bucket["emissions"].append(EmissionRec(e, e_err, i, i_err, kind, origin))
 
     ingest_csv(g_csv, is_alpha=False)
@@ -489,10 +541,37 @@ def parse_iaea_decay_rads(
 
     out: dict[int, NuclideRec] = {}
     isomer_levels = sorted(k for k in by_level.keys() if k > 0.0)
-    level_to_isomer = {0.0: 0}
-    for idx, lvl in enumerate(isomer_levels, start=1):
-        if idx <= 255:
-            level_to_isomer[lvl] = idx
+    level_to_isomer: dict[float, int] = {0.0: 0}
+    used_isomers: set[int] = set()
+
+    # Match excited parent levels to official NUBASE2020 isomer indices first
+    if nubase_isomers:
+        for lvl in isomer_levels:
+            best_iso = None
+            best_diff = math.inf
+            tol = max(15.0, 0.05 * lvl)
+            for iso, ex_kev in nubase_isomers:
+                if iso in used_isomers:
+                    continue
+                diff = abs(lvl - ex_kev)
+                if diff <= tol and diff < best_diff:
+                    best_diff = diff
+                    best_iso = iso
+            if best_iso is not None:
+                level_to_isomer[lvl] = best_iso
+                used_isomers.add(best_iso)
+
+    # Fallback sequential numbering for any unmatched excited levels
+    next_iso = 1
+    for lvl in isomer_levels:
+        if lvl in level_to_isomer:
+            continue
+        while next_iso in used_isomers:
+            next_iso += 1
+        if next_iso <= 255:
+            level_to_isomer[lvl] = next_iso
+            used_isomers.add(next_iso)
+            next_iso += 1
 
     mass_u, mass_err = ground_mass
     for lvl_key, b in by_level.items():
@@ -661,9 +740,10 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     args.cache_dir.mkdir(parents=True, exist_ok=True)
 
-    print("1/4 Loading IAEA LiveChart ground_states...", flush=True)
+    print("1/4 Loading IAEA LiveChart ground_states & NUBASE2020 isomers...", flush=True)
     gs_records, query_list = load_iaea_ground_states(args.cache_dir)
-    print(f"    Loaded {len(gs_records)} ground states from IAEA.", flush=True)
+    nubase_isomers = fetch_nubase2020_isomers(args.cache_dir)
+    print(f"    Loaded {len(gs_records)} ground states and {sum(len(v) for v in nubase_isomers.values())} NUBASE2020 isomer levels.", flush=True)
 
     print("2/4 Loading LNHB/DDEP records...", flush=True)
     ddep_records = load_lnhb_records(args.lnhb_dir, args.lnhb_git_repo, args.lnhb_git_ref)
@@ -710,7 +790,7 @@ def main() -> int:
                 gs_id = pack_nuclide_id(z, a, 0)
                 gs = gs_records.get(gs_id)
                 mass_pair = (gs.atomic_mass_u, gs.atomic_mass_err_u) if gs else (math.nan, math.nan)
-                parsed = parse_iaea_decay_rads(z, a, g_csv, a_csv, mass_pair)
+                parsed = parse_iaea_decay_rads(z, a, g_csv, a_csv, mass_pair, nubase_isomers.get((z, a)))
                 for nid, rec in parsed.items():
                     if nid in combined and not rec.daughters:
                         rec.daughters = combined[nid].daughters
