@@ -50,9 +50,9 @@ impl std::str::FromStr for Lang{
 #[rustfmt::skip]
 pub(crate) const NAME_EN: [&str; 118] = [
 
-       "Hydrogen"     , "Helium"       , "Lithium"      , "Berylium"      ,
+       "Hydrogen"     , "Helium"       , "Lithium"      , "Beryllium"     ,
        "Boron"        , "Carbon"       , "Nitrogen"     , "Oxygen"        , 
-       "Flourine"     , "Neon"         , "Sodium"       , "Magnesium"     , 
+       "Fluorine"     , "Neon"         , "Sodium"       , "Magnesium"     , 
        "Aluminium"    , "Silicon"      , "Phosphorus"   , "Sulfur"        , 
        "Chlorine"     , "Argon"        , "Potassium"    , "Calcium"       ,
        "Scandium"     , "Titanium"     , "Vanadium"     , "Chromium"      , 
@@ -79,7 +79,7 @@ pub(crate) const NAME_EN: [&str; 118] = [
        "Dubnium"      , "Seaborgium"   , "Bohrium"      , "Hassium"       ,
        "Meitnerium"   , "Darmstadtium" , "Roentgenium"  , "Copernicium"   , 
        "Nihonium"     , "Flerovium"    , "Moscovium"    , "Livermorium"   , 
-       "Tennesine"    , "Oganesson"    ,
+       "Tennessine"   , "Oganesson"    ,
 ];
 
 
