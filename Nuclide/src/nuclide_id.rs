@@ -1,6 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::element::Element;
 use crate::nstruct::Nuclide;
 use crate::nuclidedata::index::SYMBOL;
 use crate::nuclidedata::lang::{Lang, NAME_DE, NAME_EN, NAME_ES, NAME_FR, NAME_PL, NAME_RU};
@@ -62,6 +63,43 @@ impl NuclideId {
     /// Return the raw packed `u32` representation.
     pub const fn to_raw(self) -> u32 {
         self.0
+    }
+
+    /// Encode in standard nuclear-engineering `ZZZAAAM` format (e.g. `Cs-137` -> `551370`,
+    /// `Ba-137m` -> `561371`). Returns `None` if `isomer > 9` or `a > 999`.
+    pub const fn to_zzzaaam(self) -> Option<u32> {
+        let a = self.a() as u32;
+        let iso = self.isomer() as u32;
+        if a > 999 || iso > 9 {
+            return None;
+        }
+        Some((self.z() as u32) * 10_000 + a * 10 + iso)
+    }
+
+    /// Decode from standard `ZZZAAAM` format (e.g. `551370` -> `Cs-137`, `561371` -> `Ba-137m`).
+    pub const fn from_zzzaaam(code: u32) -> Option<Self> {
+        let isomer = (code % 10) as u8;
+        let a = ((code / 10) % 1_000) as u16;
+        let z_u32 = code / 10_000;
+        if z_u32 > u8::MAX as u32 {
+            return None;
+        }
+        Self::new(z_u32 as u8, a, isomer)
+    }
+
+    /// Canonical hyphenated nuclide name (e.g. `"Cs-137"`, `"Ba-137m"`).
+    pub fn to_name(self) -> String {
+        self.to_string()
+    }
+
+    /// Parse a nuclide name (alias for [`NuclideId::parse`]).
+    pub fn from_name(input: &str) -> Result<Self, NuclideIdError> {
+        Self::parse(input)
+    }
+
+    /// Chemical [`Element`] corresponding to this nuclide's atomic number `Z`.
+    pub const fn element(self) -> Element {
+        Element::from_protons(self.z())
     }
 
     /// Atomic number `Z` (1..=118).
@@ -355,5 +393,20 @@ mod tests {
         assert!(NuclideId::parse("Cs-10").is_err()); // A < Z
         assert!(NuclideId::parse("Ba-137m0").is_err());
         assert!(NuclideId::parse("Ba-137x").is_err());
+    }
+
+    #[test]
+    fn zzzaaam_and_element_parity() {
+        let cs137 = NuclideId::from_name("Cs-137").unwrap();
+        assert_eq!(cs137.to_name(), "Cs-137");
+        assert_eq!(cs137.element(), Element::Cs);
+        assert_eq!(cs137.to_zzzaaam(), Some(551_370));
+        assert_eq!(NuclideId::from_zzzaaam(551_370), Some(cs137));
+
+        let ba137m = NuclideId::from_name("Ba-137m").unwrap();
+        assert_eq!(ba137m.element(), Element::Ba);
+        assert_eq!(ba137m.to_zzzaaam(), Some(561_371));
+        assert_eq!(NuclideId::from_zzzaaam(561_371), Some(ba137m));
+        assert_eq!(NuclideId::from_zzzaaam(0), None);
     }
 }

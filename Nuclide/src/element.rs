@@ -4,7 +4,7 @@ use crate::traits::ChemElement;
 use crate::nuclidedata::{
       elemental::*,
       lang::*,
-      index::SYMBOL,
+      index::{SYMBOL, SYMBOL_INDEX},
       ionization::IONIZATION_ENERGIES
       };
 
@@ -144,7 +144,8 @@ impl ChemElement for NuclideFraction {
 ///
 #[rustfmt::skip]
 #[repr(u8)]
-#[derive(Copy, Clone, Debug,PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Element {
     H=1, He , Li , Be , B  , C  , N  , O  , F ,
     Ne , Na , Mg , Al , Si , P  , S  , Cl , Ar,
@@ -529,8 +530,21 @@ impl Element {
         *self as u8
     }
 
+    /// Atomic number `Z` as `u32` (matches `mendeleev::Element::atomic_number`).
+    pub const fn atomic_number(&self) -> u32 {
+        *self as u32
+    }
+
     const fn from_protons_unchecked(protons: u8) -> Element{
           unsafe {std::mem::transmute(protons)}
+    }
+
+    /// Non-panicking lookup by atomic number `Z` (`1..=118`).
+    pub const fn try_from_protons(protons: u8) -> Option<Element> {
+        if protons == 0 || protons > Element::Og.protons() {
+            return None;
+        }
+        Some(Self::from_protons_unchecked(protons))
     }
 
     pub const fn from_protons(protons: u8) -> Element {
@@ -539,6 +553,96 @@ impl Element {
         }
 
         unsafe { std::mem::transmute(protons) }
+    }
+
+    /// Lookup an element by its chemical symbol (case-insensitive, e.g. `"Cs"`, `"fe"`).
+    pub fn from_symbol(symbol: &str) -> Option<Element> {
+        let s = symbol.trim();
+        SYMBOL
+            .iter()
+            .position(|&sym| sym.eq_ignore_ascii_case(s))
+            .map(|idx| Self::from_protons_unchecked((idx + 1) as u8))
+    }
+
+    /// Lookup an element by symbol or name in any supported language, handling common
+    /// UK/US spelling variants (e.g. `"Caesium"`, `"Aluminium"`, `"Sulphur"`) and
+    /// parenthesized isotope aliases (e.g. `"Radon (Thoron)"`).
+    pub fn from_name_or_symbol(input: &str) -> Option<Element> {
+        let trimmed = input.trim();
+        if let Some(el) = Self::from_symbol(trimmed) {
+            return Some(el);
+        }
+        let base = trimmed
+            .split_once(" (")
+            .map(|(b, _)| b.trim())
+            .unwrap_or(trimmed);
+        if let Some(el) = Self::from_symbol(base) {
+            return Some(el);
+        }
+        let alt = match base {
+            b if b.eq_ignore_ascii_case("Aluminum") => Some("Aluminium"),
+            b if b.eq_ignore_ascii_case("Aluminium") => Some("Aluminum"),
+            b if b.eq_ignore_ascii_case("Cesium") => Some("Caesium"),
+            b if b.eq_ignore_ascii_case("Caesium") => Some("Cesium"),
+            b if b.eq_ignore_ascii_case("Sulphur") => Some("Sulfur"),
+            b if b.eq_ignore_ascii_case("Sulfur") => Some("Sulphur"),
+            b if b.eq_ignore_ascii_case("Thullium") => Some("Thulium"),
+            b if b.eq_ignore_ascii_case("Tritium") || b.eq_ignore_ascii_case("Deuterium") => {
+                Some("Hydrogen")
+            }
+            _ => None,
+        };
+        for candidate in [Some(base), alt].into_iter().flatten() {
+            for lang in [Lang::En, Lang::Es, Lang::Pl, Lang::De, Lang::Fr, Lang::Ru] {
+                if let Ok(el) = Self::from_str_lang(candidate, lang) {
+                    return Some(el);
+                }
+            }
+        }
+        None
+    }
+
+    /// Periodic table period (`1..=7`).
+    pub const fn period(&self) -> u8 {
+        match *self as u8 {
+            1..=2 => 1,
+            3..=10 => 2,
+            11..=18 => 3,
+            19..=36 => 4,
+            37..=54 => 5,
+            55..=86 => 6,
+            _ => 7,
+        }
+    }
+
+    /// Periodic table IUPAC group (`1..=18`), or `None` for f-block lanthanides/actinides.
+    pub const fn group(&self) -> Option<u8> {
+        let z = *self as u8;
+        match z {
+            1 => Some(1),
+            2 => Some(18),
+            3..=4 => Some(z - 2),
+            5..=10 => Some(z + 8),
+            11..=12 => Some(z - 10),
+            13..=18 => Some(z),
+            19..=36 => Some(z - 18),
+            37..=54 => Some(z - 36),
+            55..=56 => Some(z - 54),
+            57..=71 => None,
+            72..=86 => Some(z - 68),
+            87..=88 => Some(z - 86),
+            89..=103 => None,
+            104..=118 => Some(z - 100),
+            _ => None,
+        }
+    }
+
+    /// All ground-state isotopes of this element in the built-in table.
+    pub fn isotopes(&self) -> Vec<Nuclide> {
+        let (start, a_min, a_max) = SYMBOL_INDEX[*self as usize - 1];
+        (0..=(a_max - a_min))
+            .map(|offset| Nuclide::assign(start + offset))
+            .collect()
     }
 
     pub const fn symbol(&self) -> &'static str {
@@ -673,14 +777,35 @@ impl std::str::FromStr for Element{
     type Err = &'static str;
  
    fn from_str(input: &str) -> Result<Self,Self::Err>{
-      
-      for i in [Lang::En,Lang::Es,Lang::Pl,Lang::De,Lang::Fr,Lang::Ru]{
-         match Self::from_str_lang(input,i){
-           Ok(x) => return Ok(x),
-           Err(_) => (),
-         }   
-      }
-      return Err("Check spelling or language support")
+      Self::from_name_or_symbol(input).ok_or("Check spelling or language support")
    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symbol_name_and_periodic_table_lookups() {
+        assert_eq!(Element::try_from_protons(0), None);
+        assert_eq!(Element::try_from_protons(119), None);
+        assert_eq!(Element::try_from_protons(55), Some(Element::Cs));
+        assert_eq!(Element::Cs.atomic_number(), 55);
+        assert_eq!(Element::from_symbol("cs"), Some(Element::Cs));
+        assert_eq!("Cs".parse::<Element>(), Ok(Element::Cs));
+        assert_eq!(Element::from_name_or_symbol("Caesium"), Some(Element::Cs));
+        assert_eq!(Element::from_name_or_symbol("Cesium"), Some(Element::Cs));
+        assert_eq!(Element::from_name_or_symbol("Aluminium"), Some(Element::Al));
+        assert_eq!(Element::from_name_or_symbol("Aluminum"), Some(Element::Al));
+        assert_eq!(Element::from_name_or_symbol("Radon (Thoron)"), Some(Element::Rn));
+        assert_eq!(Element::from_name_or_symbol("Tritium"), Some(Element::H));
+
+        assert_eq!((Element::H.period(), Element::H.group()), (1, Some(1)));
+        assert_eq!((Element::He.period(), Element::He.group()), (1, Some(18)));
+        assert_eq!((Element::Cs.period(), Element::Cs.group()), (6, Some(1)));
+        assert_eq!((Element::U.period(), Element::U.group()), (7, None));
+        assert_eq!((Element::Og.period(), Element::Og.group()), (7, Some(18)));
+        assert!(Element::Cs.isotopes().contains(&Nuclide::new("Cs-137").unwrap()));
+    }
 }
 
