@@ -1,4 +1,4 @@
-use ::Nuclide::{Isotope, ChemElement, Nuclide};
+use ::Nuclide::{Isotope, Nuclide};
 use ::Nuclide::decay::{AlphaEmission, TotalDecay, ElectronEmission};
 
 /*
