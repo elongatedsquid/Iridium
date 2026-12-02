@@ -178,7 +178,7 @@ class NuclideRec:
     emissions: list[EmissionRec] = field(default_factory=list)
 
 
-def fetch_iaea_cached(cache_dir: pathlib.Path, key: str, query: str, retries: int = 3) -> str:
+def fetch_iaea_cached(cache_dir: pathlib.Path, key: str, query: str, retries: int = 5) -> str:
     cache_file = cache_dir / f"{key}.csv"
     if cache_file.exists():
         return cache_file.read_text(encoding="utf-8", errors="replace")
@@ -188,14 +188,14 @@ def fetch_iaea_cached(cache_dir: pathlib.Path, key: str, query: str, retries: in
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=45) as resp:
                 text = resp.read().decode("utf-8", errors="replace")
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(text, encoding="utf-8")
             return text
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_err = exc
-            time.sleep(0.5 * (attempt + 1))
+            time.sleep(min(8.0, 0.8 * (2 ** attempt)))
     raise RuntimeError(f"Failed to fetch {url}: {last_err}")
 
 
@@ -242,12 +242,15 @@ def compute_daughter_id(z: int, n: int, decay_mode: str) -> int:
     return 0
 
 
-def load_iaea_ground_states(cache_dir: pathlib.Path) -> tuple[dict[int, NuclideRec], list[tuple[int, int, str, bool]]]:
+def load_iaea_ground_states(
+    cache_dir: pathlib.Path,
+) -> tuple[dict[int, NuclideRec], list[tuple[int, int, str, bool, bool, bool, bool]]]:
     """Load all ground states from IAEA LiveChart. Returns (records_by_id, query_list)."""
     text = fetch_iaea_cached(cache_dir, "ground_states_all", "fields=ground_states&nuclides=all")
     reader = csv.DictReader(io.StringIO(text))
     records: dict[int, NuclideRec] = {}
-    query_list: list[tuple[int, int, str, bool]] = []  # (z, a, iaea_code, has_alpha)
+    # (z, a, iaea_code, fetch_alpha, fetch_bm, fetch_bp, fetch_e)
+    query_list: list[tuple[int, int, str, bool, bool, bool, bool]] = []
 
     for row in reader:
         z_str = (row.get("z") or "").strip()
@@ -261,7 +264,8 @@ def load_iaea_ground_states(cache_dir: pathlib.Path) -> tuple[dict[int, NuclideR
         nid = pack_nuclide_id(z, a, 0)
 
         hl_raw = (row.get("half_life") or "").strip()
-        if hl_raw.upper() == "STABLE":
+        is_stable = hl_raw.upper() == "STABLE"
+        if is_stable:
             hl_s = math.inf
             hl_err = math.nan
         else:
@@ -278,15 +282,22 @@ def load_iaea_ground_states(cache_dir: pathlib.Path) -> tuple[dict[int, NuclideR
 
         daughters: list[BranchRec] = []
         has_alpha = False
+        has_bm = False
+        has_bp = False
         for i in (1, 2, 3):
             mode = (row.get(f"decay_{i}") or "").strip()
             if not mode:
                 continue
+            mu = mode.upper()
             br = parse_float(row.get(f"decay_{i}_%"), 0.0)
             if not math.isfinite(br) or br < 0.0:
                 br = 0.0
-            if "A" in mode.upper() and mode.upper() != "SF":
+            if "A" in mu and mu != "SF":
                 has_alpha = True
+            if "B-" in mu:
+                has_bm = True
+            if "B+" in mu or "EC" in mu:
+                has_bp = True
             d_id = compute_daughter_id(z, n, mode)
             daughters.append(BranchRec(daughter_id=d_id, branching_pct=br, mode=mode))
 
@@ -309,7 +320,8 @@ def load_iaea_ground_states(cache_dir: pathlib.Path) -> tuple[dict[int, NuclideR
             daughters=daughters,
         )
         sym = SYMBOLS[z - 1].lower()
-        query_list.append((z, a, f"{a}{sym}", has_alpha or z >= 52))
+        fetch_e = (not is_stable) or has_bm or has_bp
+        query_list.append((z, a, f"{a}{sym}", has_alpha or z >= 52, has_bm, has_bp, fetch_e))
 
     return records, query_list
 
@@ -458,53 +470,74 @@ def parse_iaea_decay_rads(
     a: int,
     g_csv: str,
     a_csv: str,
+    bm_csv: str,
+    bp_csv: str,
+    e_csv: str,
     ground_mass: tuple[float, float],
     nubase_isomers: list[tuple[int, float]] | None = None,
 ) -> dict[int, NuclideRec]:
-    """Parse IAEA `decay_rads` CSVs for one (Z, A) into ground + isomer NuclideRecs."""
-    # Group rows by parent level energy (0.0 = ground state, >0 = isomers)
+    """Parse IAEA `decay_rads` CSVs (g, a, bm, bp, e) for one (Z, A) into ground + isomer records."""
     by_level: dict[float, dict] = {}
 
-    def ingest_csv(text: str, is_alpha: bool) -> None:
+    def ensure_bucket(p_en: float, hl_s: float, hl_err: float, authors: str, cutoff: str, d_mode: str, d_br: float, dz_s: str, dn_s: str) -> dict:
+        if not math.isfinite(p_en) or p_en < 0.0:
+            p_en = 0.0
+        lvl_key = 0.0 if p_en < 0.01 else round(p_en, 1)
+        bucket = by_level.setdefault(
+            lvl_key,
+            {
+                "hl_s": hl_s,
+                "hl_err": hl_err,
+                "authors": authors,
+                "cutoff": cutoff,
+                "branches": {},
+                "emissions": [],
+                "seen_ems": set(),
+            },
+        )
+        if not math.isfinite(bucket["hl_s"]) and math.isfinite(hl_s):
+            bucket["hl_s"] = hl_s
+            bucket["hl_err"] = hl_err
+        d_id = 0
+        if dz_s.isdigit() and dn_s.isdigit():
+            dz, dn = int(dz_s), int(dn_s)
+            if 1 <= dz <= 118 and (dz + dn) >= dz:
+                d_id = pack_nuclide_id(dz, dz + dn, 0)
+        if d_mode and (d_mode, d_id) not in bucket["branches"]:
+            bucket["branches"][(d_mode, d_id)] = max(d_br, 0.0) if math.isfinite(d_br) else 0.0
+        return bucket
+
+    def add_emission(bucket: dict, e: float, e_err: float, i: float, i_err: float, kind: int, origin: str) -> None:
+        if not (math.isfinite(e) and e > 0.0 and math.isfinite(i) and i > 0.0):
+            return
+        dedup_key = (round(e, 4), round(i, 6), kind, origin)
+        if dedup_key in bucket["seen_ems"]:
+            return
+        bucket["seen_ems"].add(dedup_key)
+        bucket["emissions"].append(EmissionRec(e, e_err, i, i_err, kind, origin))
+
+    def ingest_ga(text: str, is_alpha: bool) -> None:
         lines = text.splitlines()
         if len(lines) < 2 or "," not in lines[0]:
             return
-        reader = csv.DictReader(io.StringIO(text))
-        for row in reader:
+        for row in csv.DictReader(io.StringIO(text)):
             e = parse_float(row.get("energy"))
             i = parse_float(row.get("intensity"))
             if not (math.isfinite(e) and e > 0.0 and math.isfinite(i) and i > 0.0):
                 continue
-            p_en = parse_float(row.get("p_energy"), 0.0)
-            if not math.isfinite(p_en) or p_en < 0.0:
-                p_en = 0.0
-            # Round parent level energy to 0.1 keV to group identical isomer states cleanly
-            lvl_key = 0.0 if p_en < 0.01 else round(p_en, 1)
-
-            bucket = by_level.setdefault(
-                lvl_key,
-                {
-                    "hl_s": parse_float(row.get("half_life_sec")),
-                    "hl_err": clean_unc(parse_float(row.get("unc_hls"))),
-                    "authors": (row.get("ensdf_authors") or "").strip(),
-                    "cutoff": (row.get("ensdf_publication_cut-off") or "").strip(),
-                    "branches": {},
-                    "emissions": [],
-                    "seen_ems": set(),
-                },
-            )
-            d_mode = (row.get("decay") or "").strip()
-            d_br = parse_float(row.get("decay_%"), 0.0)
             dz_s = (row.get("d_z") or "").strip()
             dn_s = (row.get("d_n") or "").strip()
-            d_id = 0
-            if dz_s.isdigit() and dn_s.isdigit():
-                dz, dn = int(dz_s), int(dn_s)
-                if 1 <= dz <= 118 and (dz + dn) >= dz:
-                    d_id = pack_nuclide_id(dz, dz + dn, 0)
-            if d_mode and (d_mode, d_id) not in bucket["branches"]:
-                bucket["branches"][(d_mode, d_id)] = max(d_br, 0.0) if math.isfinite(d_br) else 0.0
-
+            bucket = ensure_bucket(
+                parse_float(row.get("p_energy"), 0.0),
+                parse_float(row.get("half_life_sec")),
+                clean_unc(parse_float(row.get("unc_hls"))),
+                (row.get("ensdf_authors") or "").strip(),
+                (row.get("ensdf_publication_cut-off") or "").strip(),
+                (row.get("decay") or "").strip(),
+                parse_float(row.get("decay_%"), 0.0),
+                dz_s,
+                dn_s,
+            )
             e_err = clean_unc(parse_float(row.get("unc_en")))
             i_err = clean_unc(parse_float(row.get("unc_i")))
             d_sym = (row.get("d_symbol") or "").strip()
@@ -528,16 +561,118 @@ def parse_iaea_decay_rads(
                         origin = f"{d_sym}-{int(dz_s) + int(dn_s)}"
                     else:
                         origin = d_sym
+            add_emission(bucket, e, e_err, i, i_err, kind, origin)
 
-            dedup_key = (round(e, 4), round(i, 6), kind, origin)
-            if dedup_key in bucket["seen_ems"]:
+    def ingest_beta(text: str, is_plus: bool) -> None:
+        lines = text.splitlines()
+        if len(lines) < 2 or "," not in lines[0]:
+            return
+        rows = list(csv.reader(io.StringIO(text)))
+        hdr = rows[0]
+        # Note: `unc_me` appears twice in IAEA bm/bp CSV headers, so map unique tail columns by last index
+        col = {name: idx for idx, name in enumerate(hdr)}
+        idx_mean = 0
+        idx_unc_mean = 1
+        idx_ib = col.get("intensity_beta", 2)
+        idx_unc_ib = col.get("unc_ib", 3)
+        idx_max = col.get("max_energy", -1)
+        idx_eec = col.get("energy_ec", -1)
+        idx_pe = col.get("p_energy", -1)
+        idx_hls = col.get("half_life_sec", -1)
+        idx_uhls = col.get("unc_hls", -1)
+        idx_dec = col.get("decay", -1)
+        idx_dpct = col.get("decay_%", -1)
+        idx_dz = col.get("d_z", -1)
+        idx_dn = col.get("d_n", -1)
+        idx_auth = col.get("ensdf_authors", -1)
+        idx_cut = col.get("ensdf_publication_cut-off", -1)
+
+        def cell(r: list[str], idx: int) -> str:
+            return r[idx].strip() if 0 <= idx < len(r) else ""
+
+        for r in rows[1:]:
+            if len(r) < 6:
                 continue
-            bucket["seen_ems"].add(dedup_key)
-            bucket["emissions"].append(EmissionRec(e, e_err, i, i_err, kind, origin))
+            i = parse_float(cell(r, idx_ib))
+            if not (math.isfinite(i) and i > 0.0):
+                continue
+            # Use endpoint energy (max_energy for B-; energy_ec - 1022 keV for B+), falling back to mean_energy
+            if not is_plus and idx_max >= 0:
+                e = parse_float(cell(r, idx_max))
+                e_err = clean_unc(parse_float(cell(r, idx_max + 1)))
+                if not (math.isfinite(e) and e > 0.0):
+                    e = parse_float(cell(r, idx_mean))
+                    e_err = clean_unc(parse_float(cell(r, idx_unc_mean)))
+            else:
+                e_ec = parse_float(cell(r, idx_eec)) if idx_eec >= 0 else math.nan
+                if math.isfinite(e_ec) and e_ec > 1022.0:
+                    e = e_ec - 1021.9979
+                    e_err = clean_unc(parse_float(cell(r, idx_eec + 1)))
+                else:
+                    e = parse_float(cell(r, idx_mean))
+                    e_err = clean_unc(parse_float(cell(r, idx_unc_mean)))
+            i_err = clean_unc(parse_float(cell(r, idx_unc_ib)))
+            bucket = ensure_bucket(
+                parse_float(cell(r, idx_pe), 0.0),
+                parse_float(cell(r, idx_hls)),
+                clean_unc(parse_float(cell(r, idx_uhls))),
+                cell(r, idx_auth),
+                cell(r, idx_cut),
+                cell(r, idx_dec),
+                parse_float(cell(r, idx_dpct), 0.0),
+                cell(r, idx_dz),
+                cell(r, idx_dn),
+            )
+            add_emission(
+                bucket,
+                e,
+                e_err,
+                i,
+                i_err,
+                EM_BETA_PLUS if is_plus else EM_BETA_MINUS,
+                f"{SYMBOLS[z - 1]}-{a}",
+            )
 
-    ingest_csv(g_csv, is_alpha=False)
+    def ingest_electrons(text: str) -> None:
+        lines = text.splitlines()
+        if len(lines) < 2 or "," not in lines[0]:
+            return
+        for row in csv.DictReader(io.StringIO(text)):
+            e = parse_float(row.get("energy"))
+            i = parse_float(row.get("intensity"))
+            if not (math.isfinite(e) and e > 0.0 and math.isfinite(i) and i > 0.0):
+                continue
+            dz_s = (row.get("d_z") or "").strip()
+            dn_s = (row.get("d_n") or "").strip()
+            bucket = ensure_bucket(
+                parse_float(row.get("p_energy"), 0.0),
+                parse_float(row.get("half_life_sec")),
+                clean_unc(parse_float(row.get("unc_hls"))),
+                (row.get("ensdf_authors") or "").strip(),
+                (row.get("ensdf_publication_cut-off") or "").strip(),
+                (row.get("decay") or "").strip(),
+                parse_float(row.get("decay_%"), 0.0),
+                dz_s,
+                dn_s,
+            )
+            e_err = clean_unc(parse_float(row.get("unc_en")))
+            i_err = clean_unc(parse_float(row.get("unc_i")))
+            etype = (row.get("type") or "").strip().upper()
+            shell = (row.get("shell") or "").strip()
+            d_sym = (row.get("d_symbol") or "").strip() or SYMBOLS[z - 1]
+            kind = EM_AUGER if etype == "AU" else EM_CONVERSION_ELECTRON
+            origin = f"{d_sym} ({shell})" if shell else d_sym
+            add_emission(bucket, e, e_err, i, i_err, kind, origin)
+
+    ingest_ga(g_csv, is_alpha=False)
     if a_csv:
-        ingest_csv(a_csv, is_alpha=True)
+        ingest_ga(a_csv, is_alpha=True)
+    if bm_csv:
+        ingest_beta(bm_csv, is_plus=False)
+    if bp_csv:
+        ingest_beta(bp_csv, is_plus=True)
+    if e_csv:
+        ingest_electrons(e_csv)
 
     out: dict[int, NuclideRec] = {}
     isomer_levels = sorted(k for k in by_level.keys() if k > 0.0)
@@ -726,6 +861,66 @@ def serialize_nucdb(records: dict[int, NuclideRec]) -> bytes:
     return zlib.compress(raw, level=9)
 
 
+def sync_rust_tables(nuclide_src_dir: pathlib.Path, combined: dict[int, NuclideRec]) -> None:
+    """Update Nuclide/src/nuclidedata/{half_life,atomic_mass}.rs from the combined dataset."""
+    index_rs = (nuclide_src_dir / "nuclidedata" / "index.rs").read_text(encoding="utf-8")
+    sym_idx_block = index_rs.split("pub const SYMBOL_INDEX")[1]
+    tuples = [(int(s), int(lo), int(hi)) for s, lo, hi in re.findall(r"\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", sym_idx_block)]
+    assert len(tuples) == 118, f"Expected 118 SYMBOL_INDEX entries, got {len(tuples)}"
+
+    # Parse existing arrays so we preserve fallback values where IAEA/DDEP has NaN
+    def parse_f64_array(path: pathlib.Path) -> list[float]:
+        txt = path.read_text(encoding="utf-8")
+        after_eq = txt[txt.index("=") + 1 :]
+        body = after_eq[after_eq.index("[") + 1 : after_eq.rindex("]")]
+        vals = []
+        for tok in body.split(","):
+            t = tok.strip().removesuffix("f64").strip()
+            if not t:
+                continue
+            if t == "f64::INFINITY":
+                vals.append(math.inf)
+            else:
+                vals.append(float(t))
+        return vals
+
+    hl_path = nuclide_src_dir / "nuclidedata" / "half_life.rs"
+    am_path = nuclide_src_dir / "nuclidedata" / "atomic_mass.rs"
+    hl_vals = parse_f64_array(hl_path)
+    am_vals = parse_f64_array(am_path)
+    assert len(hl_vals) == 3585 and len(am_vals) == 3585
+
+    hl_updated = 0
+    am_updated = 0
+    for z_idx, (start, a_min, a_max) in enumerate(tuples):
+        z = z_idx + 1
+        for a in range(a_min, a_max + 1):
+            slot = start + (a - a_min)
+            nid = pack_nuclide_id(z, a, 0)
+            rec = combined.get(nid)
+            if rec is None:
+                continue
+            if math.isinf(rec.half_life_s) or (math.isfinite(rec.half_life_s) and rec.half_life_s > 0.0):
+                hl_vals[slot] = rec.half_life_s
+                hl_updated += 1
+            if math.isfinite(rec.atomic_mass_u) and rec.atomic_mass_u > 0.0:
+                am_vals[slot] = rec.atomic_mass_u
+                am_updated += 1
+
+    def format_f64_table(name: str, vals: list[float], per_line: int) -> str:
+        lines = ["#[allow(clippy::approx_constant)]", "#[rustfmt::skip]", f"pub(crate) const {name}: [f64; {len(vals)}] = ["]
+        for i in range(0, len(vals), per_line):
+            chunk = vals[i : i + per_line]
+            rendered = ", ".join("f64::INFINITY" if math.isinf(v) else f"{v!r}f64" for v in chunk)
+            lines.append(f"    {rendered},")
+        lines.append("];\n")
+        return "\n".join(lines)
+
+    hl_path.write_text(format_f64_table("HALF_LIFE", hl_vals, 6), encoding="utf-8")
+    am_path.write_text(format_f64_table("ATOMIC_MASS", am_vals, 6), encoding="utf-8")
+    print(f"    Synced Rust tables: updated {hl_updated}/3585 half-lives and {am_updated}/3585 atomic masses.", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build .nucdb datasets for Iridium/Nuclide")
     parser.add_argument("--cache-dir", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent.parent / ".cache" / "iaea")
@@ -735,6 +930,7 @@ def main() -> int:
     parser.add_argument("--lnhb-git-ref", type=str, default="testing")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--skip-iaea-rads", action="store_true", help="Only build ground_states + DDEP (fast mode)")
+    parser.add_argument("--sync-tables", action="store_true", help="Sync Nuclide/src/nuclidedata/{half_life,atomic_mass}.rs")
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -747,7 +943,6 @@ def main() -> int:
 
     print("2/4 Loading LNHB/DDEP records...", flush=True)
     ddep_records = load_lnhb_records(args.lnhb_dir, args.lnhb_git_repo, args.lnhb_git_ref)
-    # Enrich DDEP records with IAEA atomic mass
     for nid, rec in ddep_records.items():
         gs_id = nid & ~0xFF
         if gs_id in gs_records:
@@ -759,30 +954,25 @@ def main() -> int:
                 )
     print(f"    Loaded {len(ddep_records)} LNHB/DDEP nuclides.", flush=True)
 
-    if ddep_records:
-        ddep_blob = serialize_nucdb(ddep_records)
-        ddep_path = args.out_dir / "ddep.nucdb"
-        ddep_path.write_bytes(ddep_blob)
-        ddep_ems = sum(len(r.emissions) for r in ddep_records.values())
-        print(f"    Wrote {ddep_path} ({len(ddep_blob):,} bytes, {len(ddep_records)} nuclides, {ddep_ems:,} emissions)", flush=True)
-
     combined = dict(gs_records)
+    iaea_supplement: dict[int, list[EmissionRec]] = {}
 
     if not args.skip_iaea_rads:
-        print(f"3/4 Fetching IAEA decay_rads for {len(query_list)} nuclides ({args.workers} workers)...", flush=True)
+        print(f"3/4 Fetching IAEA decay_rads (g, a, bm, bp, e) for {len(query_list)} nuclides ({args.workers} workers)...", flush=True)
         t0 = time.monotonic()
 
-        def fetch_one(item: tuple[int, int, str, bool]) -> tuple[int, int, str, str]:
-            z, a, code, fetch_alpha = item
+        def fetch_one(item: tuple[int, int, str, bool, bool, bool, bool]) -> tuple[int, int, str, str, str, str, str]:
+            z, a, code, f_a, f_bm, f_bp, f_e = item
             g_csv = fetch_iaea_cached(args.cache_dir / "g", code, f"fields=decay_rads&nuclides={code}&rad_types=g")
-            a_csv = ""
-            if fetch_alpha:
-                a_csv = fetch_iaea_cached(args.cache_dir / "a", code, f"fields=decay_rads&nuclides={code}&rad_types=a")
-            return z, a, g_csv, a_csv
+            a_csv = fetch_iaea_cached(args.cache_dir / "a", code, f"fields=decay_rads&nuclides={code}&rad_types=a") if f_a else ""
+            bm_csv = fetch_iaea_cached(args.cache_dir / "bm", code, f"fields=decay_rads&nuclides={code}&rad_types=bm") if f_bm else ""
+            bp_csv = fetch_iaea_cached(args.cache_dir / "bp", code, f"fields=decay_rads&nuclides={code}&rad_types=bp") if f_bp else ""
+            e_csv = fetch_iaea_cached(args.cache_dir / "e", code, f"fields=decay_rads&nuclides={code}&rad_types=e") if f_e else ""
+            return z, a, g_csv, a_csv, bm_csv, bp_csv, e_csv
 
         done = 0
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-            for z, a, g_csv, a_csv in pool.map(fetch_one, query_list):
+            for z, a, g_csv, a_csv, bm_csv, bp_csv, e_csv in pool.map(fetch_one, query_list):
                 done += 1
                 if done % 400 == 0 or done == len(query_list):
                     dt = time.monotonic() - t0
@@ -790,18 +980,34 @@ def main() -> int:
                 gs_id = pack_nuclide_id(z, a, 0)
                 gs = gs_records.get(gs_id)
                 mass_pair = (gs.atomic_mass_u, gs.atomic_mass_err_u) if gs else (math.nan, math.nan)
-                parsed = parse_iaea_decay_rads(z, a, g_csv, a_csv, mass_pair, nubase_isomers.get((z, a)))
+                parsed = parse_iaea_decay_rads(
+                    z, a, g_csv, a_csv, bm_csv, bp_csv, e_csv, mass_pair, nubase_isomers.get((z, a))
+                )
                 for nid, rec in parsed.items():
                     if nid in combined and not rec.daughters:
                         rec.daughters = combined[nid].daughters
                     if nid in combined and not math.isfinite(rec.half_life_s):
                         rec.half_life_s = combined[nid].half_life_s
                         rec.half_life_err_s = combined[nid].half_life_err_s
+                    # Save beta/CE/Auger lines so DDEP nuclides also get supplemented with them
+                    supp = [em for em in rec.emissions if em.kind in (EM_BETA_MINUS, EM_BETA_PLUS, EM_CONVERSION_ELECTRON, EM_AUGER)]
+                    if supp:
+                        iaea_supplement[nid] = supp
                     combined[nid] = rec
 
-    # Overlay DDEP (highest priority metrological evaluations)
+    # Overlay DDEP (highest priority for gamma/X-ray/alpha/annihilation), supplemented with IAEA bm/bp/e
     for nid, rec in ddep_records.items():
+        if nid in iaea_supplement:
+            rec.emissions.extend(iaea_supplement[nid])
+            rec.emissions.sort(key=lambda x: x.energy_kev)
         combined[nid] = rec
+
+    if ddep_records:
+        ddep_blob = serialize_nucdb(ddep_records)
+        ddep_path = args.out_dir / "ddep.nucdb"
+        ddep_path.write_bytes(ddep_blob)
+        ddep_ems = sum(len(r.emissions) for r in ddep_records.values())
+        print(f"    Wrote {ddep_path} ({len(ddep_blob):,} bytes, {len(ddep_records)} nuclides, {ddep_ems:,} emissions)", flush=True)
 
     populate_reverse_parents(combined)
 
@@ -816,6 +1022,9 @@ def main() -> int:
         f"[{isomer_count} isomers], {total_ems:,} emissions)",
         flush=True,
     )
+
+    if args.sync_tables:
+        sync_rust_tables(args.out_dir.parent / "src", combined)
     return 0
 
 
