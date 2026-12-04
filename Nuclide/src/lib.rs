@@ -34,6 +34,7 @@ pub mod nuclide_id;
 pub(crate) mod nuclidedata;
 pub mod particle;
 mod rng;
+pub mod spectrum;
 mod traits;
 pub mod uncertain;
 
@@ -49,5 +50,6 @@ pub use crate::nuclide_id::{NuclideId, NuclideIdError};
 pub use crate::nuclidedata::lang::Lang;
 pub use crate::particle::{AntiBaryon, AntiLepton, Baryon, Lepton, Particle};
 pub use crate::rng::DecayRng;
+pub use crate::spectrum::{BinnedSpectrum, InventoryEmission, MeanEnergies};
 pub use crate::traits::{ChemElement, Isotope};
 pub use crate::uncertain::Uncertain;
