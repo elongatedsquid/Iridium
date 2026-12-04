@@ -29,12 +29,16 @@ import urllib.request
 import zlib
 from dataclasses import dataclass, field
 
-MAGIC = b"NUCDB001"
+MAGIC = b"NUCDB002"
+MAGIC_V1 = b"NUCDB001"
+# Exact SI / CODATA 2018-2022 Avogadro constant N_A (mol^-1)
 AVOGADRO = 6.022_140_76e23
 LN2 = math.log(2.0)
 
 IAEA_BASE = "https://nds.iaea.org/relnsd/v1/data?"
 NUBASE2020_URL = "https://www-nds.iaea.org/amdc/ame2020/nubase_4.mas20.txt"
+NIST_NLEN_URL = "https://www.ncnr.nist.gov/resources/n-lengths/list.html"
+FY_PARENTS = ["232th", "233u", "235u", "238u", "237np", "239pu", "241pu", "241am"]
 USER_AGENT = "Iridium-Nuclide-Builder/1.0"
 
 # Element symbols Z = 1..=118 (matching Nuclide/src/nuclidedata/index.rs)
@@ -162,6 +166,27 @@ class EmissionRec:
     origin: str
 
 
+# FissionYieldKind enum values (must match Rust `FissionYieldKind`)
+FY_CUMULATIVE = 0
+FY_INDEPENDENT = 1
+
+# NeutronSpectrum enum values (must match Rust `NeutronSpectrum`)
+SPEC_THERMAL = 0
+SPEC_FAST = 1
+SPEC_HIGH_ENERGY = 2
+SPEC_SPONTANEOUS = 3
+
+
+@dataclass
+class FissionYieldRec:
+    parent_id: int
+    product_id: int
+    kind: int
+    spectrum: int
+    yield_fraction: float
+    yield_err: float
+
+
 @dataclass
 class NuclideRec:
     id: int
@@ -173,6 +198,29 @@ class NuclideRec:
     atomic_mass_err_u: float = math.nan
     specific_activity: float = math.nan
     specific_activity_err: float = math.nan
+    excitation_kev: float = 0.0
+    excitation_err_kev: float = math.nan
+    mass_excess_kev: float = math.nan
+    mass_excess_err_kev: float = math.nan
+    binding_per_nucleon_kev: float = math.nan
+    binding_per_nucleon_err_kev: float = math.nan
+    natural_abundance_pct: float = math.nan
+    natural_abundance_err_pct: float = math.nan
+    q_beta_minus_kev: float = math.nan
+    q_beta_minus_err_kev: float = math.nan
+    q_alpha_kev: float = math.nan
+    q_alpha_err_kev: float = math.nan
+    q_ec_kev: float = math.nan
+    q_ec_err_kev: float = math.nan
+    s_n_kev: float = math.nan
+    s_n_err_kev: float = math.nan
+    s_p_kev: float = math.nan
+    s_p_err_kev: float = math.nan
+    thermal_abs_barns: float = math.nan
+    thermal_abs_err_barns: float = math.nan
+    thermal_scatt_barns: float = math.nan
+    thermal_scatt_err_barns: float = math.nan
+    spin_parity: str = ""
     daughters: list[BranchRec] = field(default_factory=list)
     parents: list[ParentRec] = field(default_factory=list)
     emissions: list[EmissionRec] = field(default_factory=list)
@@ -326,6 +374,25 @@ def load_iaea_ground_states(
             atomic_mass_err_u=am_err_u,
             specific_activity=sa,
             specific_activity_err=sa_err,
+            excitation_kev=0.0,
+            excitation_err_kev=math.nan,
+            mass_excess_kev=parse_float(row.get("massexcess")),
+            mass_excess_err_kev=clean_unc(parse_float(row.get("unc_me"))),
+            binding_per_nucleon_kev=parse_float(row.get("binding")),
+            binding_per_nucleon_err_kev=clean_unc(parse_float(row.get("unc_ba"))),
+            natural_abundance_pct=parse_float(row.get("abundance")),
+            natural_abundance_err_pct=clean_unc(parse_float(row.get("unc_a"))),
+            q_beta_minus_kev=parse_float(row.get("qbm")),
+            q_beta_minus_err_kev=clean_unc(parse_float(row.get("unc_qb"))),
+            q_alpha_kev=parse_float(row.get("qa")),
+            q_alpha_err_kev=clean_unc(parse_float(row.get("unc_qa"))),
+            q_ec_kev=parse_float(row.get("qec")),
+            q_ec_err_kev=clean_unc(parse_float(row.get("unc_qec"))),
+            s_n_kev=parse_float(row.get("sn")),
+            s_n_err_kev=clean_unc(parse_float(row.get("unc_sn"))),
+            s_p_kev=parse_float(row.get("sp")),
+            s_p_err_kev=clean_unc(parse_float(row.get("unc_sp"))),
+            spin_parity=(row.get("jp") or "").strip(),
             daughters=daughters,
         )
         sym = SYMBOLS[z - 1].lower()
@@ -439,8 +506,113 @@ def load_lnhb_records(lnhb_dir: pathlib.Path | None, git_repo: pathlib.Path | No
     return records
 
 
-def fetch_nubase2020_isomers(cache_dir: pathlib.Path) -> dict[tuple[int, int], list[tuple[int, float]]]:
-    """Download/cache official NUBASE2020 table and return (Z, A) -> [(isomer_idx, energy_kev)]."""
+def load_ddep_from_nucdb(path: pathlib.Path) -> dict[int, NuclideRec]:
+    """Extract DDEP records (`source == SRC_DDEP`) from an existing NUCDB001 or NUCDB002 file."""
+    if not path.is_file():
+        return {}
+    raw = zlib.decompress(path.read_bytes())
+    magic = raw[:8]
+    if magic not in (MAGIC_V1, MAGIC):
+        raise ValueError(f"Expected NUCDB001 or NUCDB002 in {path}, got {magic!r}")
+    pos = 8
+    if magic == MAGIC_V1:
+        n_nuc, n_br, n_par, n_em, str_len = struct.unpack_from("<IIIII", raw, pos)
+        pos += 20
+    else:
+        n_nuc, n_br, n_par, n_em, _n_fy, str_len = struct.unpack_from("<IIIIII", raw, pos)
+        pos += 24
+    strings = raw[pos : pos + str_len].decode("utf-8")
+    pos += str_len
+
+    def s_at(off: int, ln: int) -> str:
+        return strings[off : off + ln]
+
+    nuc_rows = []
+    if magic == MAGIC_V1:
+        fmt = "<IBBHIddddddIHIIHI"
+        sz = struct.calcsize(fmt)
+        for _ in range(n_nuc):
+            vals = struct.unpack_from(fmt, raw, pos)
+            pos += sz
+            (
+                nid, src, _flags, cit_len, cit_off,
+                hl, hl_err, am, am_err, sa, sa_err,
+                d_start, d_len, e_start, e_len, p_len, p_start,
+            ) = vals
+            nuc_rows.append((nid, src, cit_off, cit_len, hl, hl_err, am, am_err, sa, sa_err, d_start, d_len, p_start, p_len, e_start, e_len))
+    else:
+        fmt = "<IBBHIHI28dIHIHII"
+        sz = struct.calcsize(fmt)
+        for _ in range(n_nuc):
+            vals = struct.unpack_from(fmt, raw, pos)
+            pos += sz
+            nid, src = vals[0], vals[1]
+            cit_len, cit_off = vals[3], vals[4]
+            hl, hl_err, am, am_err, sa, sa_err = vals[7:13]
+            d_start, d_len, p_start, p_len, e_start, e_len = vals[35:41]
+            nuc_rows.append((nid, src, cit_off, cit_len, hl, hl_err, am, am_err, sa, sa_err, d_start, d_len, p_start, p_len, e_start, e_len))
+
+    branches = []
+    for _ in range(n_br):
+        d_id, br_pct, m_off, m_len = struct.unpack_from("<IdIH", raw, pos)
+        pos += struct.calcsize("<IdIH")
+        branches.append(BranchRec(daughter_id=d_id, branching_pct=br_pct, mode=s_at(m_off, m_len)))
+
+    parents = []
+    for _ in range(n_par):
+        p_id, br_pct = struct.unpack_from("<Id", raw, pos)
+        pos += struct.calcsize("<Id")
+        parents.append(ParentRec(parent_id=p_id, branching_pct=br_pct))
+
+    emissions = []
+    for _ in range(n_em):
+        e, e_err, i, i_err, kind, o_len, o_off = struct.unpack_from("<ddddBHI", raw, pos)
+        pos += struct.calcsize("<ddddBHI")
+        emissions.append(EmissionRec(e, e_err, i, i_err, kind, s_at(o_off, o_len)))
+
+    records: dict[int, NuclideRec] = {}
+    for row in nuc_rows:
+        (
+            nid, src, cit_off, cit_len,
+            hl, hl_err, am, am_err, sa, sa_err,
+            d_start, d_len, p_start, p_len, e_start, e_len,
+        ) = row
+        if src != SRC_DDEP:
+            continue
+        # Deduplicate emissions on load
+        seen_ems: set[tuple[float, float, int, str]] = set()
+        dedup_ems: list[EmissionRec] = []
+        for em in emissions[e_start : e_start + e_len]:
+            key = (round(em.energy_kev, 4), round(em.intensity_pct, 6), em.kind, em.origin)
+            if key not in seen_ems:
+                seen_ems.add(key)
+                dedup_ems.append(em)
+        records[nid] = NuclideRec(
+            id=nid,
+            source=src,
+            citation=s_at(cit_off, cit_len),
+            half_life_s=hl,
+            half_life_err_s=hl_err,
+            atomic_mass_u=am,
+            atomic_mass_err_u=am_err,
+            specific_activity=sa,
+            specific_activity_err=sa_err,
+            daughters=branches[d_start : d_start + d_len],
+            parents=parents[p_start : p_start + p_len],
+            emissions=dedup_ems,
+        )
+    return records
+
+
+def fetch_nubase2020_metadata(
+    cache_dir: pathlib.Path,
+) -> tuple[dict[tuple[int, int], list[tuple[int, float]]], dict[int, dict]]:
+    """Fetch NUBASE2020 (Kondev et al., Chin. Phys. C 45, 030001 (2021)) metadata.
+
+    Returns:
+      - isomers_by_za: `(Z, A) -> [(isomer_idx, ex_kev), ...]`
+      - meta_by_id: `packed_nuclide_id -> {ex_kev, ex_err_kev, me_kev, me_err_kev, jp}`
+    """
     cache_file = cache_dir / "nubase_4.mas20.txt"
     if cache_file.exists():
         text = cache_file.read_text(encoding="utf-8", errors="replace")
@@ -452,26 +624,173 @@ def fetch_nubase2020_isomers(cache_dir: pathlib.Path) -> dict[tuple[int, int], l
         cache_file.write_text(text, encoding="utf-8")
 
     isomers: dict[tuple[int, int], list[tuple[int, float]]] = {}
+    meta: dict[int, dict] = {}
     for line in text.splitlines():
-        if len(line) < 54 or line.startswith("#"):
+        if len(line) < 42 or line.startswith("#"):
             continue
         a_str = line[0:3].strip()
         z_str = line[4:7].strip()
         iso_ch = line[7:8].strip()
         if not (a_str.isdigit() and z_str.isdigit() and iso_ch.isdigit()):
             continue
-        iso = int(iso_ch)
-        if iso <= 0:
+        z, a, iso = int(z_str), int(a_str), int(iso_ch)
+        if not (1 <= z <= 118 and a >= z and 0 <= iso <= 255):
             continue
-        z, a = int(z_str), int(a_str)
-        if not (1 <= z <= 118 and a >= z):
-            continue
-        # Excitation energy in keV (columns 43..54, strip '#' systematics marker)
-        ex_str = line[42:54].strip().rstrip("#").strip()
-        ex_kev = parse_float(ex_str)
-        if math.isfinite(ex_kev) and ex_kev >= 0.0:
+        me_str = line[18:31].strip().rstrip("#").strip()
+        me_err_str = line[31:42].strip().rstrip("#").strip()
+        ex_str = line[42:54].strip().rstrip("#").strip() if len(line) >= 54 else ""
+        ex_err_str = line[54:65].strip().rstrip("#").strip() if len(line) >= 65 else ""
+        jp_raw = line[88:102].strip() if len(line) >= 90 else ""
+        # Take the first Jpi token, stripping NUBASE '*' / '#' qualifiers
+        jp = jp_raw.split()[0].rstrip("*#") if jp_raw else ""
+
+        me_kev = parse_float(me_str)
+        me_err_kev = clean_unc(parse_float(me_err_str))
+        ex_kev = 0.0 if iso == 0 else parse_float(ex_str)
+        ex_err_kev = math.nan if iso == 0 else clean_unc(parse_float(ex_err_str))
+
+        nid = pack_nuclide_id(z, a, iso)
+        meta[nid] = {
+            "ex_kev": ex_kev,
+            "ex_err_kev": ex_err_kev,
+            "me_kev": me_kev,
+            "me_err_kev": me_err_kev,
+            "jp": jp,
+        }
+        if iso > 0 and math.isfinite(ex_kev) and ex_kev >= 0.0:
             isomers.setdefault((z, a), []).append((iso, ex_kev))
-    return isomers
+    return isomers, meta
+
+
+def parse_nist_val_unc(cell: str) -> tuple[float, float]:
+    """Parse NIST NCNR table cell such as '3835.(9.)', '0.3326', '5333.(7.)', '1.91(2)'."""
+    s = re.sub(r"<[^>]+>", "", cell).strip()
+    if not s or s in {"---", "-"}:
+        return math.nan, math.nan
+    s = s.replace("(+/-)", "").strip()
+    m = re.match(r"^([+-]?\d+(?:\.\d*)?)\s*\(\s*(\d+(?:\.\d*)?)\s*\)$", s)
+    if m:
+        val_s, unc_s = m.group(1), m.group(2)
+        val = float(val_s)
+        if "." in unc_s:
+            unc = float(unc_s)
+        elif "." in val_s and not val_s.endswith("."):
+            decimals = len(val_s.split(".")[1])
+            unc = int(unc_s) * (10.0 ** (-decimals))
+        else:
+            unc = float(unc_s)
+        return val, unc
+    m2 = re.match(r"^([+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)", s)
+    if m2:
+        return float(m2.group(1)), math.nan
+    return math.nan, math.nan
+
+
+def load_nist_thermal_cs(
+    cache_dir: pathlib.Path,
+    gs_records: dict[int, NuclideRec],
+) -> dict[int, tuple[float, float, float, float]]:
+    """Load 2200 m/s thermal neutron absorption & bound scattering cross sections (barns)
+    from NIST NCNR (V. F. Sears, Neutron News 3(3):26-37, 1992).
+
+    Returns `packed_nuclide_id -> (abs_b, abs_err_b, scatt_b, scatt_err_b)`.
+    """
+    html_path = cache_dir / "thermal_cs" / "nist_n_lengths.html"
+    if not html_path.is_file():
+        return {}
+    text = html_path.read_text(encoding="utf-8", errors="replace")
+
+    mono_map: dict[int, int] = {}
+    by_z: dict[int, list[tuple[float, int]]] = {}
+    for nid, rec in gs_records.items():
+        if math.isfinite(rec.natural_abundance_pct) and rec.natural_abundance_pct > 0.0:
+            by_z.setdefault(nid >> 24, []).append((rec.natural_abundance_pct, nid))
+    for z, items in by_z.items():
+        items.sort(reverse=True)
+        if items[0][0] >= 99.9:
+            mono_map[z] = items[0][1]
+
+    out: dict[int, tuple[float, float, float, float]] = {}
+    for row_html in text.split("<tr>"):
+        cells = row_html.split("<td>")[1:]
+        if len(cells) < 8:
+            continue
+        iso_tok = re.sub(r"<[^>]+>", "", cells[0]).strip()
+        conc_tok = re.sub(r"<[^>]+>", "", cells[1]).strip()
+        scatt, scatt_err = parse_nist_val_unc(cells[6])
+        abs_xs, abs_err = parse_nist_val_unc(cells[7])
+        if not (math.isfinite(abs_xs) or math.isfinite(scatt)):
+            continue
+
+        m = re.match(r"^(\d+)([A-Za-z]{1,2})$", iso_tok)
+        if m:
+            a = int(m.group(1))
+            z = SYM_TO_Z.get(m.group(2).lower())
+            if z is None or a < z:
+                continue
+            nid = pack_nuclide_id(z, a, 0)
+            out[nid] = (abs_xs, abs_err, scatt, scatt_err)
+        elif re.match(r"^[A-Za-z]{1,2}$", iso_tok) and conc_tok == "100":
+            z = SYM_TO_Z.get(iso_tok.lower())
+            if z is not None and z in mono_map:
+                out.setdefault(mono_map[z], (abs_xs, abs_err, scatt, scatt_err))
+    return out
+
+
+def load_iaea_fission_yields(cache_dir: pathlib.Path) -> list[FissionYieldRec]:
+    """Load IAEA LiveChart cumulative & independent fission product yields from `.cache/iaea/fy/`."""
+    fy_dir = cache_dir / "fy"
+    if not fy_dir.is_dir():
+        return []
+
+    out: list[FissionYieldRec] = []
+    seen: set[tuple[int, int, int, int]] = set()
+    spec_cols = {
+        FY_CUMULATIVE: [
+            (SPEC_THERMAL, "cumulative_thermal_fy", "unc_ct"),
+            (SPEC_FAST, "cumulative_fast_fy", "unc_cf"),
+            (SPEC_HIGH_ENERGY, "cumulative_14mev_fy", "unc_c14"),
+        ],
+        FY_INDEPENDENT: [
+            (SPEC_THERMAL, "independent_thermal_fy", "unc_it"),
+            (SPEC_FAST, "independent_fast_fy", "unc_if"),
+            (SPEC_HIGH_ENERGY, "independent_14mev_fy", "unc_i14"),
+        ],
+    }
+
+    for kind, prefix in ((FY_CUMULATIVE, "cumulative_fy"), (FY_INDEPENDENT, "independent_fy")):
+        for p_code in FY_PARENTS:
+            csv_path = fy_dir / f"{prefix}_{p_code}.csv"
+            if not csv_path.is_file():
+                continue
+            text = csv_path.read_text(encoding="utf-8", errors="replace")
+            for row in csv.DictReader(io.StringIO(text)):
+                zp_s = (row.get("z_parent") or "").strip()
+                ap_s = (row.get("a_parent") or "").strip()
+                zd_s = (row.get("z_daughter") or "").strip()
+                ad_s = (row.get("a_daughter") or "").strip()
+                lvl_s = (row.get("daughter_level_idx") or "0").strip()
+                if not (zp_s.isdigit() and ap_s.isdigit() and zd_s.isdigit() and ad_s.isdigit()):
+                    continue
+                zp, ap, zd, ad = int(zp_s), int(ap_s), int(zd_s), int(ad_s)
+                lvl = int(lvl_s) if lvl_s.isdigit() else 0
+                if not (1 <= zp <= 118 and ap >= zp and 1 <= zd <= 118 and ad >= zd and 0 <= lvl <= 255):
+                    continue
+                parent_id = pack_nuclide_id(zp, ap, 0)
+                product_id = pack_nuclide_id(zd, ad, lvl)
+                for spec, val_col, unc_col in spec_cols[kind]:
+                    val = parse_float(row.get(val_col))
+                    if not (math.isfinite(val) and val > 0.0):
+                        continue
+                    err = clean_unc(parse_float(row.get(unc_col)))
+                    key = (parent_id, kind, spec, product_id)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.append(FissionYieldRec(parent_id, product_id, kind, spec, val, err))
+
+    out.sort(key=lambda r: (r.parent_id, r.kind, r.spectrum, r.product_id))
+    return out
 
 
 def parse_iaea_decay_rads(
@@ -797,8 +1116,11 @@ def populate_reverse_parents(records: dict[int, NuclideRec]) -> None:
             ]
 
 
-def serialize_nucdb(records: dict[int, NuclideRec]) -> bytes:
-    """Serialize records into zlib-compressed NUCDB001 binary format."""
+def serialize_nucdb(
+    records: dict[int, NuclideRec],
+    fission_yields: list[FissionYieldRec],
+) -> bytes:
+    """Serialize records and fission yields into zlib-compressed NUCDB002 binary format."""
     sorted_ids = sorted(records.keys())
 
     # Deduplicated UTF-8 string table
@@ -819,6 +1141,7 @@ def serialize_nucdb(records: dict[int, NuclideRec]) -> bytes:
     branch_buf = bytearray()
     parent_buf = bytearray()
     em_buf = bytearray()
+    fy_buf = bytearray()
 
     branch_count = 0
     parent_count = 0
@@ -827,6 +1150,7 @@ def serialize_nucdb(records: dict[int, NuclideRec]) -> bytes:
     for nid in sorted_ids:
         rec = records[nid]
         cit_off, cit_len = intern(rec.citation)
+        jp_off, jp_len = intern(rec.spin_parity)
 
         d_start = branch_count
         d_len = min(len(rec.daughters), 65535)
@@ -861,37 +1185,82 @@ def serialize_nucdb(records: dict[int, NuclideRec]) -> bytes:
 
         nuc_buf.extend(
             struct.pack(
-                "<IBBHIddddddIHIIH",
+                "<IBBHIHI28dIHIHII",
                 rec.id,
                 rec.source,
                 0,  # flags
                 cit_len,
                 cit_off,
+                jp_len,
+                jp_off,
                 rec.half_life_s,
                 rec.half_life_err_s,
                 rec.atomic_mass_u,
                 rec.atomic_mass_err_u,
                 rec.specific_activity,
                 rec.specific_activity_err,
+                rec.excitation_kev,
+                rec.excitation_err_kev,
+                rec.mass_excess_kev,
+                rec.mass_excess_err_kev,
+                rec.binding_per_nucleon_kev,
+                rec.binding_per_nucleon_err_kev,
+                rec.natural_abundance_pct,
+                rec.natural_abundance_err_pct,
+                rec.q_beta_minus_kev,
+                rec.q_beta_minus_err_kev,
+                rec.q_alpha_kev,
+                rec.q_alpha_err_kev,
+                rec.q_ec_kev,
+                rec.q_ec_err_kev,
+                rec.s_n_kev,
+                rec.s_n_err_kev,
+                rec.s_p_kev,
+                rec.s_p_err_kev,
+                rec.thermal_abs_barns,
+                rec.thermal_abs_err_barns,
+                rec.thermal_scatt_barns,
+                rec.thermal_scatt_err_barns,
                 d_start,
                 d_len,
+                p_start,
+                p_len,
                 e_start,
                 e_len,
-                p_len,
             )
         )
-        # Append parent_start (u32) right after
-        nuc_buf.extend(struct.pack("<I", p_start))
+
+    for fy in fission_yields:
+        fy_buf.extend(
+            struct.pack(
+                "<IIBBdd",
+                fy.parent_id,
+                fy.product_id,
+                fy.kind,
+                fy.spectrum,
+                fy.yield_fraction,
+                fy.yield_err,
+            )
+        )
 
     header = MAGIC + struct.pack(
-        "<IIIII",
+        "<IIIIII",
         len(sorted_ids),
         branch_count,
         parent_count,
         em_count,
+        len(fission_yields),
         len(str_buf),
     )
-    raw = bytes(header) + bytes(str_buf) + bytes(nuc_buf) + bytes(branch_buf) + bytes(parent_buf) + bytes(em_buf)
+    raw = (
+        bytes(header)
+        + bytes(str_buf)
+        + bytes(nuc_buf)
+        + bytes(branch_buf)
+        + bytes(parent_buf)
+        + bytes(em_buf)
+        + bytes(fy_buf)
+    )
     return zlib.compress(raw, level=9)
 
 
@@ -942,7 +1311,7 @@ def sync_rust_tables(nuclide_src_dir: pathlib.Path, combined: dict[int, NuclideR
                 am_updated += 1
 
     def format_f64_table(name: str, vals: list[float], per_line: int) -> str:
-        lines = ["#[allow(clippy::approx_constant)]", "#[rustfmt::skip]", f"pub(crate) const {name}: [f64; {len(vals)}] = ["]
+        lines = ["#[allow(clippy::approx_constant)]", "#[rustfmt::skip]", f"pub(crate) static {name}: [f64; {len(vals)}] = ["]
         for i in range(0, len(vals), per_line):
             chunk = vals[i : i + per_line]
             rendered = ", ".join("f64::INFINITY" if math.isinf(v) else f"{v!r}f64" for v in chunk)
@@ -962,6 +1331,7 @@ def main() -> int:
     parser.add_argument("--lnhb-dir", type=pathlib.Path, default=None)
     parser.add_argument("--lnhb-git-repo", type=pathlib.Path, default=None)
     parser.add_argument("--lnhb-git-ref", type=str, default="testing")
+    parser.add_argument("--ddep-nucdb", type=pathlib.Path, default=None, help="Existing NUCDB001 ddep.nucdb to preserve DDEP records from")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--skip-iaea-rads", action="store_true", help="Only build ground_states + DDEP (fast mode)")
     parser.add_argument("--sync-tables", action="store_true", help="Sync Nuclide/src/nuclidedata/{half_life,atomic_mass}.rs")
@@ -970,13 +1340,19 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     args.cache_dir.mkdir(parents=True, exist_ok=True)
 
-    print("1/4 Loading IAEA LiveChart ground_states & NUBASE2020 isomers...", flush=True)
+    print("1/5 Loading IAEA LiveChart ground_states & NUBASE2020 metadata...", flush=True)
     gs_records, query_list = load_iaea_ground_states(args.cache_dir)
-    nubase_isomers = fetch_nubase2020_isomers(args.cache_dir)
+    nubase_isomers, nubase_meta = fetch_nubase2020_metadata(args.cache_dir)
     print(f"    Loaded {len(gs_records)} ground states and {sum(len(v) for v in nubase_isomers.values())} NUBASE2020 isomer levels.", flush=True)
 
-    print("2/4 Loading LNHB/DDEP records...", flush=True)
-    ddep_records = load_lnhb_records(args.lnhb_dir, args.lnhb_git_repo, args.lnhb_git_ref)
+    print("2/5 Loading LNHB/DDEP records...", flush=True)
+    if args.lnhb_dir is not None or args.lnhb_git_repo is not None:
+        ddep_records = load_lnhb_records(args.lnhb_dir, args.lnhb_git_repo, args.lnhb_git_ref)
+    elif args.ddep_nucdb is not None:
+        ddep_records = load_ddep_from_nucdb(args.ddep_nucdb)
+    else:
+        existing_all = args.out_dir / "all.nucdb"
+        ddep_records = load_ddep_from_nucdb(existing_all) if existing_all.is_file() else {}
     for nid, rec in ddep_records.items():
         gs_id = nid & ~0xFF
         if gs_id in gs_records:
@@ -992,7 +1368,7 @@ def main() -> int:
     iaea_supplement: dict[int, list[EmissionRec]] = {}
 
     if not args.skip_iaea_rads:
-        print(f"3/4 Fetching IAEA decay_rads (g, a, bm, bp, e) for {len(query_list)} nuclides ({args.workers} workers)...", flush=True)
+        print(f"3/5 Parsing IAEA decay_rads (g, a, bm, bp, e) for {len(query_list)} nuclides ({args.workers} workers)...", flush=True)
         t0 = time.monotonic()
 
         def fetch_one(item: tuple[int, int, str, bool, bool, bool, bool]) -> tuple[int, int, str, str, str, str, str]:
@@ -1032,28 +1408,71 @@ def main() -> int:
     # Overlay DDEP (highest priority for gamma/X-ray/alpha/annihilation), supplemented with IAEA bm/bp/e
     for nid, rec in ddep_records.items():
         if nid in iaea_supplement:
-            rec.emissions.extend(iaea_supplement[nid])
+            seen_ems = {
+                (round(em.energy_kev, 4), round(em.intensity_pct, 6), em.kind, em.origin)
+                for em in rec.emissions
+            }
+            for em in iaea_supplement[nid]:
+                key = (round(em.energy_kev, 4), round(em.intensity_pct, 6), em.kind, em.origin)
+                if key not in seen_ems:
+                    seen_ems.add(key)
+                    rec.emissions.append(em)
             rec.emissions.sort(key=lambda x: x.energy_kev)
         combined[nid] = rec
 
-    if ddep_records:
-        ddep_blob = serialize_nucdb(ddep_records)
-        ddep_path = args.out_dir / "ddep.nucdb"
-        ddep_path.write_bytes(ddep_blob)
-        ddep_ems = sum(len(r.emissions) for r in ddep_records.values())
-        print(f"    Wrote {ddep_path} ({len(ddep_blob):,} bytes, {len(ddep_records)} nuclides, {ddep_ems:,} emissions)", flush=True)
+    print("4/5 Enriching metadata, NIST thermal cross sections & IAEA fission yields...", flush=True)
+    nist_cs = load_nist_thermal_cs(args.cache_dir, gs_records)
+    fission_yields = load_iaea_fission_yields(args.cache_dir)
+
+    for nid, rec in combined.items():
+        gs = gs_records.get(nid)
+        if gs is not None:
+            rec.excitation_kev = 0.0
+            rec.excitation_err_kev = math.nan
+            rec.mass_excess_kev = gs.mass_excess_kev
+            rec.mass_excess_err_kev = gs.mass_excess_err_kev
+            rec.binding_per_nucleon_kev = gs.binding_per_nucleon_kev
+            rec.binding_per_nucleon_err_kev = gs.binding_per_nucleon_err_kev
+            rec.natural_abundance_pct = gs.natural_abundance_pct
+            rec.natural_abundance_err_pct = gs.natural_abundance_err_pct
+            rec.q_beta_minus_kev = gs.q_beta_minus_kev
+            rec.q_beta_minus_err_kev = gs.q_beta_minus_err_kev
+            rec.q_alpha_kev = gs.q_alpha_kev
+            rec.q_alpha_err_kev = gs.q_alpha_err_kev
+            rec.q_ec_kev = gs.q_ec_kev
+            rec.q_ec_err_kev = gs.q_ec_err_kev
+            rec.s_n_kev = gs.s_n_kev
+            rec.s_n_err_kev = gs.s_n_err_kev
+            rec.s_p_kev = gs.s_p_kev
+            rec.s_p_err_kev = gs.s_p_err_kev
+            if gs.spin_parity:
+                rec.spin_parity = gs.spin_parity
+        nm = nubase_meta.get(nid)
+        if nm is not None:
+            if (nid & 0xFF) != 0 and math.isfinite(nm["ex_kev"]):
+                rec.excitation_kev = nm["ex_kev"]
+                rec.excitation_err_kev = nm["ex_err_kev"]
+            if not math.isfinite(rec.mass_excess_kev) and math.isfinite(nm["me_kev"]):
+                rec.mass_excess_kev = nm["me_kev"]
+                rec.mass_excess_err_kev = nm["me_err_kev"]
+            if not rec.spin_parity and nm["jp"]:
+                rec.spin_parity = nm["jp"]
+        cs = nist_cs.get(nid)
+        if cs is not None:
+            rec.thermal_abs_barns, rec.thermal_abs_err_barns, rec.thermal_scatt_barns, rec.thermal_scatt_err_barns = cs
 
     populate_reverse_parents(combined)
 
-    print("4/4 Serializing combined all.nucdb...", flush=True)
-    all_blob = serialize_nucdb(combined)
+    print("5/5 Serializing unified all.nucdb (NUCDB002)...", flush=True)
+    all_blob = serialize_nucdb(combined, fission_yields)
     all_path = args.out_dir / "all.nucdb"
     all_path.write_bytes(all_blob)
     total_ems = sum(len(r.emissions) for r in combined.values())
     isomer_count = sum(1 for nid in combined if (nid & 0xFF) != 0)
+    cs_count = sum(1 for r in combined.values() if math.isfinite(r.thermal_abs_barns))
     print(
         f"    Wrote {all_path} ({len(all_blob):,} bytes, {len(combined)} nuclides "
-        f"[{isomer_count} isomers], {total_ems:,} emissions)",
+        f"[{isomer_count} isomers], {total_ems:,} emissions, {cs_count} thermal CS, {len(fission_yields):,} fission yields)",
         flush=True,
     )
 

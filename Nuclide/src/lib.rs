@@ -37,8 +37,9 @@ mod traits;
 pub mod uncertain;
 
 pub use crate::decay_db::{
-    DataSource, DecayBranchRef, DecayDb, DecayDbError, EmissionFilter, EmissionKind, EmissionMatch,
-    EmissionRef, NuclideRecordRef, ParentLink,
+    DataSource, DecayBranchRef, DecayDb, DecayDbError, DecayModeKind, EmissionFilter, EmissionKind,
+    EmissionMatch, EmissionRef, FissionYieldKind, FissionYieldRef, NeutronSpectrum,
+    NuclideRecordRef, ParentLink,
 };
 pub use crate::element::{Element, NuclideFraction};
 pub use crate::nstruct::Nuclide;

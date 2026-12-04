@@ -1,11 +1,11 @@
 use std::fmt;
-#[cfg(any(feature = "emissions-ddep", feature = "emissions-all"))]
+#[cfg(feature = "emissions")]
 use std::sync::OnceLock;
 
 use crate::nuclide_id::NuclideId;
 use crate::uncertain::Uncertain;
 
-const MAGIC: &[u8; 8] = b"NUCDB001";
+const MAGIC: &[u8; 8] = b"NUCDB002";
 
 /// Error returned when decoding a `.nucdb` binary database.
 #[non_exhaustive]
@@ -23,7 +23,7 @@ impl fmt::Display for DecayDbError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DecompressFailed => write!(f, "failed to zlib-decompress .nucdb stream"),
-            Self::InvalidMagic => write!(f, "invalid .nucdb magic header (expected NUCDB001)"),
+            Self::InvalidMagic => write!(f, "invalid .nucdb magic header (expected NUCDB002)"),
             Self::Truncated => write!(f, "unexpected end of .nucdb buffer"),
             Self::InvalidUtf8 => write!(f, "invalid UTF-8 in .nucdb string table"),
             Self::InvalidNuclideId(raw) => write!(f, "invalid packed NuclideId 0x{raw:08x}"),
@@ -92,6 +92,128 @@ impl EmissionKind {
     }
 }
 
+/// Structured classification of a nuclear decay branch mode.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DecayModeKind {
+    Alpha,
+    BetaMinus,
+    BetaPlus,
+    ElectronCapture,
+    BetaPlusOrEc,
+    IsomericTransition,
+    SpontaneousFission,
+    Proton,
+    Neutron,
+    BetaMinusNeutron,
+    BetaMinusAlpha,
+    BetaPlusProton,
+    BetaPlusAlpha,
+    DoubleBetaMinus,
+    DoubleElectronCapture,
+    Cluster,
+    Other,
+}
+
+impl DecayModeKind {
+    /// Classify a raw DDEP/ENSDF/IAEA decay mode string (e.g. `"B-"`, `"EC+B+"`, `"IT"`, `"A"`, `"SF"`).
+    pub fn parse(mode: &str) -> Self {
+        let m = mode
+            .trim()
+            .trim_matches(|c| c == '(' || c == ')')
+            .to_ascii_uppercase()
+            .replace([' ', '.'], "");
+        match m.as_str() {
+            "A" | "ALPHA" | "Α" => Self::Alpha,
+            "B-" | "BETA-" | "Β-" => Self::BetaMinus,
+            "B+" | "BETA+" | "Β+" => Self::BetaPlus,
+            "EC" | "E" => Self::ElectronCapture,
+            "EC+B+" | "B++EC" | "B+EC" | "ECB+" => Self::BetaPlusOrEc,
+            "IT" => Self::IsomericTransition,
+            "SF" => Self::SpontaneousFission,
+            "P" | "2P" | "3P" => Self::Proton,
+            "N" | "2N" | "3N" => Self::Neutron,
+            "2B-" => Self::DoubleBetaMinus,
+            "2EC" | "2B+" => Self::DoubleElectronCapture,
+            s if s.starts_with("B-") && s.ends_with('N') => Self::BetaMinusNeutron,
+            s if s.starts_with("B-") && s.ends_with('A') => Self::BetaMinusAlpha,
+            s if (s.starts_with("EC") || s.starts_with("B+")) && s.ends_with('P') => {
+                Self::BetaPlusProton
+            }
+            s if (s.starts_with("EC") || s.starts_with("B+")) && s.ends_with('A') => {
+                Self::BetaPlusAlpha
+            }
+            s if s.contains("SF") => Self::SpontaneousFission,
+            s if s.chars().any(|c| c.is_ascii_digit())
+                && s.chars().any(|c| c.is_ascii_alphabetic()) =>
+            {
+                Self::Cluster
+            }
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Fission product yield type (IAEA LiveChart / ENDF).
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum FissionYieldKind {
+    /// Total atoms produced per fission after precursor beta decays.
+    Cumulative = 0,
+    /// Direct atoms produced per fission prior to precursor beta decays.
+    Independent = 1,
+}
+
+impl FissionYieldKind {
+    const fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::Cumulative),
+            1 => Some(Self::Independent),
+            _ => None,
+        }
+    }
+}
+
+/// Incident neutron energy spectrum for fission product yields.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum NeutronSpectrum {
+    /// Thermal neutrons (~0.0253 eV).
+    Thermal = 0,
+    /// Fast reactor spectrum (~0.5 MeV).
+    Fast = 1,
+    /// High-energy (~14 MeV) neutrons.
+    HighEnergy = 2,
+    /// Spontaneous fission.
+    Spontaneous = 3,
+}
+
+impl NeutronSpectrum {
+    const fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::Thermal),
+            1 => Some(Self::Fast),
+            2 => Some(Self::HighEnergy),
+            3 => Some(Self::Spontaneous),
+            _ => None,
+        }
+    }
+}
+
+/// Fission product yield record (fraction per fission, e.g. `0.0619` = 6.19%).
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FissionYieldRef {
+    pub parent: NuclideId,
+    pub product: NuclideId,
+    pub kind: FissionYieldKind,
+    pub spectrum: NeutronSpectrum,
+    pub yield_fraction: Uncertain<f64>,
+}
+
 #[derive(Copy, Clone, Debug)]
 struct StrSpan {
     off: u32,
@@ -103,9 +225,21 @@ struct NuclideEntry {
     id: NuclideId,
     source: DataSource,
     citation: StrSpan,
+    spin_parity: StrSpan,
     half_life_s: Uncertain<f64>,
     atomic_mass_u: Uncertain<f64>,
     specific_activity_bq_per_g: Uncertain<f64>,
+    excitation_kev: Uncertain<f64>,
+    mass_excess_kev: Uncertain<f64>,
+    binding_energy_per_nucleon_kev: Uncertain<f64>,
+    natural_abundance_pct: Uncertain<f64>,
+    q_beta_minus_kev: Uncertain<f64>,
+    q_alpha_kev: Uncertain<f64>,
+    q_ec_kev: Uncertain<f64>,
+    s_n_kev: Uncertain<f64>,
+    s_p_kev: Uncertain<f64>,
+    thermal_absorption_barns: Uncertain<f64>,
+    thermal_scattering_barns: Uncertain<f64>,
     daughter_start: u32,
     daughter_len: u16,
     parent_start: u32,
@@ -144,6 +278,13 @@ pub struct DecayBranchRef<'a> {
     pub daughter: Option<NuclideId>,
     pub branching_pct: f64,
     pub mode: &'a str,
+}
+
+impl<'a> DecayBranchRef<'a> {
+    /// Structured [`DecayModeKind`] parsed from [`Self::mode`].
+    pub fn mode_kind(&self) -> DecayModeKind {
+        DecayModeKind::parse(self.mode)
+    }
 }
 
 /// Borrowed view of a single discrete emission line.
@@ -211,6 +352,103 @@ impl<'a> NuclideRecordRef<'a> {
         self.entry.specific_activity_bq_per_g
     }
 
+    /// Nuclear excitation energy in keV (`0.0` for ground states; NUBASE2020 `E_x` for isomers).
+    pub const fn excitation_kev(&self) -> Uncertain<f64> {
+        self.entry.excitation_kev
+    }
+
+    /// Empirical atomic mass excess `Δ = (M - A) · u c²` in keV (AME2020 / NUBASE2020).
+    pub fn mass_excess_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .mass_excess_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.mass_excess_kev)
+    }
+
+    /// Empirical binding energy per nucleon `B / A` in keV (AME2020).
+    pub fn binding_energy_per_nucleon_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .binding_energy_per_nucleon_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.binding_energy_per_nucleon_kev)
+    }
+
+    /// Natural terrestrial isotopic abundance in percent (`0..=100`), or `None` if synthetic/trace.
+    pub fn natural_abundance_pct(&self) -> Option<Uncertain<f64>> {
+        let a = self.entry.natural_abundance_pct;
+        (a.value.is_finite() && a.value > 0.0).then_some(a)
+    }
+
+    /// Evaluated spin and parity string `Jπ` (e.g. `"5+"`, `"11/2-"`), or `""` if unknown.
+    pub fn spin_parity(&self) -> &'a str {
+        self.db.str_at(self.entry.spin_parity)
+    }
+
+    /// Evaluated β⁻ decay Q-value in keV (AME2020), if available.
+    pub fn q_beta_minus_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .q_beta_minus_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.q_beta_minus_kev)
+    }
+
+    /// Evaluated α decay Q-value in keV (AME2020), if available.
+    pub fn q_alpha_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .q_alpha_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.q_alpha_kev)
+    }
+
+    /// Evaluated electron-capture Q-value in keV (AME2020), if available.
+    pub fn q_ec_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .q_ec_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.q_ec_kev)
+    }
+
+    /// Evaluated one-neutron separation energy `S_n` in keV (AME2020), if available.
+    pub fn neutron_separation_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .s_n_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.s_n_kev)
+    }
+
+    /// Evaluated one-proton separation energy `S_p` in keV (AME2020), if available.
+    pub fn proton_separation_kev(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .s_p_kev
+            .value
+            .is_finite()
+            .then_some(self.entry.s_p_kev)
+    }
+
+    /// 2200 m/s thermal neutron absorption cross section in barns (NIST NCNR / Sears 1992).
+    pub fn thermal_absorption_barns(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .thermal_absorption_barns
+            .value
+            .is_finite()
+            .then_some(self.entry.thermal_absorption_barns)
+    }
+
+    /// Bound total thermal neutron scattering cross section in barns (NIST NCNR / Sears 1992).
+    pub fn thermal_scattering_barns(&self) -> Option<Uncertain<f64>> {
+        self.entry
+            .thermal_scattering_barns
+            .value
+            .is_finite()
+            .then_some(self.entry.thermal_scattering_barns)
+    }
+
     pub fn daughters(&self) -> impl ExactSizeIterator<Item = DecayBranchRef<'a>> + 'a {
         let start = self.entry.daughter_start as usize;
         let end = start + self.entry.daughter_len as usize;
@@ -241,30 +479,23 @@ impl<'a> NuclideRecordRef<'a> {
     }
 }
 
-/// Compact, indexed in-memory nuclide decay and emission database.
+/// Compact, indexed in-memory nuclide decay, emission, cross-section, and fission-yield database.
 pub struct DecayDb {
     strings: String,
     nuclides: Vec<NuclideEntry>,
     branches: Vec<BranchEntry>,
     parents: Vec<ParentLink>,
     emissions: Vec<EmissionEntry>,
-    /// Pre-sorted `(energy_kev, nuclide_idx, emission_idx)` for O(log M) energy queries.
+    /// Sorted by `(parent, kind, spectrum, product)` for `O(log M)` fission-yield queries.
+    fission_yields: Vec<FissionYieldRef>,
+    /// Pre-sorted `(energy_kev, nuclide_idx, emission_idx)` for `O(log M)` energy queries.
     energy_index: Vec<(f64, u32, u32)>,
 }
 
 impl DecayDb {
-    /// Load the embedded LNHB/DDEP metrological dataset (~478 nuclides).
-    #[cfg(feature = "emissions-ddep")]
-    pub fn ddep() -> &'static Self {
-        static DB: OnceLock<DecayDb> = OnceLock::new();
-        DB.get_or_init(|| {
-            const BYTES: &[u8] = include_bytes!("../data/ddep.nucdb");
-            Self::from_compressed_bytes(BYTES).expect("embedded ddep.nucdb is valid")
-        })
-    }
-
-    /// Load the embedded full-chart combined dataset (LNHB/DDEP + IAEA LiveChart ENSDF/NUBASE2020).
-    #[cfg(feature = "emissions-all")]
+    /// Load the embedded full-chart combined database (LNHB/DDEP + IAEA LiveChart ENSDF/NUBASE2020
+    /// + NIST NCNR thermal neutron cross sections + IAEA fission product yields).
+    #[cfg(feature = "emissions")]
     pub fn all() -> &'static Self {
         static DB: OnceLock<DecayDb> = OnceLock::new();
         DB.get_or_init(|| {
@@ -274,14 +505,14 @@ impl DecayDb {
     }
 
     /// Decode a zlib-compressed `.nucdb` byte slice.
-    #[cfg(any(feature = "emissions-ddep", feature = "emissions-all"))]
+    #[cfg(feature = "emissions")]
     pub fn from_compressed_bytes(bytes: &[u8]) -> Result<Self, DecayDbError> {
         let raw = miniz_oxide::inflate::decompress_to_vec_zlib(bytes)
             .map_err(|_| DecayDbError::DecompressFailed)?;
         Self::from_raw_bytes(&raw)
     }
 
-    /// Decode an uncompressed `NUCDB001` binary payload.
+    /// Decode an uncompressed `NUCDB002` binary payload.
     pub fn from_raw_bytes(bytes: &[u8]) -> Result<Self, DecayDbError> {
         let mut r = Reader::new(bytes);
         let magic = r.take(8)?;
@@ -293,6 +524,7 @@ impl DecayDb {
         let branch_count = r.u32()? as usize;
         let parent_count = r.u32()? as usize;
         let emission_count = r.u32()? as usize;
+        let fission_yield_count = r.u32()? as usize;
         let string_table_bytes = r.u32()? as usize;
 
         let str_bytes = r.take(string_table_bytes)?;
@@ -308,26 +540,39 @@ impl DecayDb {
             let _flags = r.u8()?;
             let cit_len = r.u16()?;
             let cit_off = r.u32()?;
-            let hl = r.f64()?;
-            let hl_err = r.f64()?;
-            let am = r.f64()?;
-            let am_err = r.f64()?;
-            let sa = r.f64()?;
-            let sa_err = r.f64()?;
+            let jp_len = r.u16()?;
+            let jp_off = r.u32()?;
+            let half_life_s = r.uncertain_f64()?;
+            let atomic_mass_u = r.uncertain_f64()?;
+            let specific_activity_bq_per_g = r.uncertain_f64()?;
+            let excitation_kev = r.uncertain_f64()?;
+            let mass_excess_kev = r.uncertain_f64()?;
+            let binding_energy_per_nucleon_kev = r.uncertain_f64()?;
+            let natural_abundance_pct = r.uncertain_f64()?;
+            let q_beta_minus_kev = r.uncertain_f64()?;
+            let q_alpha_kev = r.uncertain_f64()?;
+            let q_ec_kev = r.uncertain_f64()?;
+            let s_n_kev = r.uncertain_f64()?;
+            let s_p_kev = r.uncertain_f64()?;
+            let thermal_absorption_barns = r.uncertain_f64()?;
+            let thermal_scattering_barns = r.uncertain_f64()?;
             let daughter_start = r.u32()?;
             let daughter_len = r.u16()?;
+            let parent_start = r.u32()?;
+            let parent_len = r.u16()?;
             let emission_start = r.u32()?;
             let emission_len = r.u32()?;
-            let parent_len = r.u16()?;
-            let parent_start = r.u32()?;
 
-            validate_span(
-                &strings,
-                StrSpan {
-                    off: cit_off,
-                    len: cit_len,
-                },
-            )?;
+            let citation = StrSpan {
+                off: cit_off,
+                len: cit_len,
+            };
+            let spin_parity = StrSpan {
+                off: jp_off,
+                len: jp_len,
+            };
+            validate_span(&strings, citation)?;
+            validate_span(&strings, spin_parity)?;
             if (daughter_start as usize) + (daughter_len as usize) > branch_count
                 || (parent_start as usize) + (parent_len as usize) > parent_count
                 || (emission_start as usize) + (emission_len as usize) > emission_count
@@ -338,13 +583,22 @@ impl DecayDb {
             nuclides.push(NuclideEntry {
                 id,
                 source,
-                citation: StrSpan {
-                    off: cit_off,
-                    len: cit_len,
-                },
-                half_life_s: Uncertain::from_opt(hl, Some(hl_err)),
-                atomic_mass_u: Uncertain::from_opt(am, Some(am_err)),
-                specific_activity_bq_per_g: Uncertain::from_opt(sa, Some(sa_err)),
+                citation,
+                spin_parity,
+                half_life_s,
+                atomic_mass_u,
+                specific_activity_bq_per_g,
+                excitation_kev,
+                mass_excess_kev,
+                binding_energy_per_nucleon_kev,
+                natural_abundance_pct,
+                q_beta_minus_kev,
+                q_alpha_kev,
+                q_ec_kev,
+                s_n_kev,
+                s_p_kev,
+                thermal_absorption_barns,
+                thermal_scattering_barns,
                 daughter_start,
                 daughter_len,
                 parent_start,
@@ -410,6 +664,25 @@ impl DecayDb {
             });
         }
 
+        let mut fission_yields = Vec::with_capacity(fission_yield_count);
+        for _ in 0..fission_yield_count {
+            let raw_p = r.u32()?;
+            let parent = NuclideId::from_raw(raw_p).ok_or(DecayDbError::InvalidNuclideId(raw_p))?;
+            let raw_d = r.u32()?;
+            let product =
+                NuclideId::from_raw(raw_d).ok_or(DecayDbError::InvalidNuclideId(raw_d))?;
+            let kind = FissionYieldKind::from_u8(r.u8()?).ok_or(DecayDbError::OutOfBounds)?;
+            let spectrum = NeutronSpectrum::from_u8(r.u8()?).ok_or(DecayDbError::OutOfBounds)?;
+            let yield_fraction = r.uncertain_f64()?;
+            fission_yields.push(FissionYieldRef {
+                parent,
+                product,
+                kind,
+                spectrum,
+                yield_fraction,
+            });
+        }
+
         let mut energy_index = Vec::with_capacity(emission_count);
         for (nuc_idx, nuc) in nuclides.iter().enumerate() {
             let start = nuc.emission_start as usize;
@@ -428,6 +701,7 @@ impl DecayDb {
             branches,
             parents,
             emissions,
+            fission_yields,
             energy_index,
         })
     }
@@ -444,6 +718,42 @@ impl DecayDb {
     /// Total number of discrete emission lines across all nuclides.
     pub fn emission_count(&self) -> usize {
         self.emissions.len()
+    }
+
+    /// Total number of fission product yield entries in the database.
+    pub fn fission_yield_count(&self) -> usize {
+        self.fission_yields.len()
+    }
+
+    /// Return all fission product yields for `(parent, kind, spectrum)` sorted by product [`NuclideId`].
+    pub fn fission_yields(
+        &self,
+        parent: NuclideId,
+        kind: FissionYieldKind,
+        spectrum: NeutronSpectrum,
+    ) -> &[FissionYieldRef] {
+        let key = (parent, kind, spectrum);
+        let start = self
+            .fission_yields
+            .partition_point(|fy| (fy.parent, fy.kind, fy.spectrum) < key);
+        let end = start
+            + self.fission_yields[start..]
+                .partition_point(|fy| (fy.parent, fy.kind, fy.spectrum) == key);
+        &self.fission_yields[start..end]
+    }
+
+    /// Look up the fission product yield (fraction per fission) for a specific
+    /// `(parent, product, kind, spectrum)` in `O(log M)`.
+    pub fn fission_yield(
+        &self,
+        parent: NuclideId,
+        product: NuclideId,
+        kind: FissionYieldKind,
+        spectrum: NeutronSpectrum,
+    ) -> Option<Uncertain<f64>> {
+        let slice = self.fission_yields(parent, kind, spectrum);
+        let idx = slice.binary_search_by_key(&product, |fy| fy.product).ok()?;
+        Some(slice[idx].yield_fraction)
     }
 
     /// Look up a nuclide record by [`NuclideId`] in `O(log N)`.
@@ -648,24 +958,31 @@ impl<'a> Reader<'a> {
     fn f64(&mut self) -> Result<f64, DecayDbError> {
         Ok(f64::from_le_bytes(self.take(8)?.try_into().unwrap()))
     }
+
+    fn uncertain_f64(&mut self) -> Result<Uncertain<f64>, DecayDbError> {
+        let val = self.f64()?;
+        let err = self.f64()?;
+        Ok(Uncertain::from_opt(val, Some(err)))
+    }
 }
 
-#[cfg(all(test, any(feature = "emissions-ddep", feature = "emissions-all")))]
+#[cfg(all(test, feature = "emissions"))]
 mod tests {
     use super::*;
 
-    #[cfg(feature = "emissions-ddep")]
     #[test]
-    fn ddep_db_loads_and_matches_cs137_and_am241() {
-        let db = DecayDb::ddep();
+    fn all_db_loads_full_chart_metadata_cross_sections_and_fission_yields() {
+        let db = DecayDb::all();
         assert!(
-            db.len() >= 470,
-            "expected >=470 DDEP nuclides, got {}",
+            db.len() >= 3_500,
+            "expected >=3500 nuclides, got {}",
             db.len()
         );
-        assert!(db.emission_count() > 10_000);
+        assert!(db.emission_count() > 50_000);
+        assert!(db.fission_yield_count() > 20_000);
 
-        let cs137 = db.get_by_name("Cs-137").expect("Cs-137 in DDEP");
+        // DDEP priority preserved for Cs-137 + enriched metadata
+        let cs137 = db.get_by_name("Cs-137").expect("Cs-137 present");
         assert_eq!(cs137.source(), DataSource::Ddep);
         assert!(cs137.citation().contains("LNHB"));
         assert!((cs137.half_life_s().value - 9.473e8).abs() < 1e6);
@@ -674,6 +991,64 @@ mod tests {
                 && (e.energy_kev.value - 661.6553).abs() < 0.01
                 && (e.intensity_pct.value - 85.01).abs() < 0.1
         }));
+        // Cs-137 Q(beta-) ≈ 1175.63 keV (AME2020)
+        let qbm = cs137.q_beta_minus_kev().expect("Cs-137 Q_beta-");
+        assert!((qbm.value - 1175.63).abs() < 2.0, "got Q_beta- = {qbm}");
+        assert_eq!(cs137.spin_parity(), "7/2+");
+
+        // Metastable isomer metadata: Ba-137m excitation energy ≈ 661.66 keV, Jπ = 11/2-
+        let ba137m = db.get_by_name("Ba-137m").expect("Ba-137m present");
+        assert!((ba137m.excitation_kev().value - 661.66).abs() < 0.5);
+        assert_eq!(ba137m.spin_parity(), "11/2-");
+        assert!(ba137m
+            .emissions()
+            .any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
+
+        // Co-60 spin-parity and U-235 natural abundance (~0.7204%)
+        let co60 = db.get_by_name("Co-60").expect("Co-60 present");
+        assert_eq!(co60.spin_parity(), "5+");
+        let u235_rec = db.get_by_name("U-235").expect("U-235 present");
+        let ab = u235_rec.natural_abundance_pct().expect("U-235 abundance");
+        assert!((ab.value - 0.7204).abs() < 0.02, "got U-235 abundance {ab}");
+
+        // NIST NCNR 2200 m/s thermal neutron absorption cross sections (Sears 1992)
+        let b10 = db.get_by_name("B-10").unwrap();
+        assert!((b10.thermal_absorption_barns().unwrap().value - 3835.0).abs() < 20.0);
+        let co59 = db.get_by_name("Co-59").unwrap();
+        assert!((co59.thermal_absorption_barns().unwrap().value - 37.18).abs() < 0.5);
+        let au197 = db.get_by_name("Au-197").unwrap();
+        assert!((au197.thermal_absorption_barns().unwrap().value - 98.65).abs() < 0.5);
+        let cd113 = db.get_by_name("Cd-113").unwrap();
+        assert!((cd113.thermal_absorption_barns().unwrap().value - 20600.0).abs() < 500.0);
+
+        // IAEA LiveChart fission yields for U-235(n_th, f): Cs-137 ≈ 6.19%, Xe-135 ≈ 6.54%
+        let u235_id = NuclideId::parse("U-235").unwrap();
+        let cs137_id = NuclideId::parse("Cs-137").unwrap();
+        let xe135_id = NuclideId::parse("Xe-135").unwrap();
+        let fy_cs = db
+            .fission_yield(
+                u235_id,
+                cs137_id,
+                FissionYieldKind::Cumulative,
+                NeutronSpectrum::Thermal,
+            )
+            .expect("U-235 -> Cs-137 thermal cumulative FY");
+        assert!(
+            (fy_cs.value - 0.0619).abs() < 0.003,
+            "got FY(Cs-137)={fy_cs}"
+        );
+        let fy_xe = db
+            .fission_yield(
+                u235_id,
+                xe135_id,
+                FissionYieldKind::Cumulative,
+                NeutronSpectrum::Thermal,
+            )
+            .expect("U-235 -> Xe-135 thermal cumulative FY");
+        assert!(
+            (fy_xe.value - 0.0654).abs() < 0.005,
+            "got FY(Xe-135)={fy_xe}"
+        );
 
         // Energy-window lookup finds Cs-137 661.7 keV gamma
         let hits = db.emissions_in_window(
@@ -684,30 +1059,7 @@ mod tests {
                 kinds: Some(&[EmissionKind::Gamma]),
             },
         );
-        assert!(hits
-            .iter()
-            .any(|h| h.nuclide == NuclideId::parse("Cs-137").unwrap()));
-    }
-
-    #[cfg(feature = "emissions-all")]
-    #[test]
-    fn all_db_loads_full_chart_with_isomers_and_decay_chains() {
-        let db = DecayDb::all();
-        assert!(
-            db.len() >= 3_500,
-            "expected >=3500 nuclides, got {}",
-            db.len()
-        );
-        assert!(db.emission_count() > 50_000);
-
-        // DDEP priority preserved for Cs-137
-        assert_eq!(db.get_by_name("Cs-137").unwrap().source(), DataSource::Ddep);
-
-        // Metastable isomer present
-        let ba137m = db.get_by_name("Ba-137m").expect("Ba-137m present");
-        assert!(ba137m
-            .emissions()
-            .any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
+        assert!(hits.iter().any(|h| h.nuclide == cs137_id));
 
         // Dynamic decay chain traversal for Th-232
         let th232 = NuclideId::parse("Th-232").unwrap();
@@ -717,14 +1069,11 @@ mod tests {
         assert!(chain.contains(&NuclideId::parse("Pb-208").unwrap()));
 
         // Beta-, beta+, conversion electrons, and Auger electrons present
-        let cs137_rec = db.get_by_name("Cs-137").unwrap();
-        assert!(cs137_rec
-            .emissions()
-            .any(|e| e.kind == EmissionKind::BetaMinus));
-        assert!(cs137_rec
+        assert!(cs137.emissions().any(|e| e.kind == EmissionKind::BetaMinus));
+        assert!(cs137
             .emissions()
             .any(|e| e.kind == EmissionKind::ConversionElectron));
-        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::Auger));
+        assert!(cs137.emissions().any(|e| e.kind == EmissionKind::Auger));
 
         let na22_rec = db.get_by_name("Na-22").unwrap();
         assert!(na22_rec
@@ -734,13 +1083,21 @@ mod tests {
             .emissions()
             .any(|e| e.kind == EmissionKind::Annihilation));
 
+        // Typed DecayModeKind classification
+        assert!(cs137
+            .daughters()
+            .any(|b| b.mode_kind() == DecayModeKind::BetaMinus));
+        assert!(ba137m
+            .daughters()
+            .any(|b| b.mode_kind() == DecayModeKind::IsomericTransition));
+
         // Unified Nuclide <-> DecayDb values
         use crate::decay::TotalDecay;
         use crate::{ChemElement, Isotope, Nuclide};
         let cs137_nuc = Nuclide::new("Cs-137").unwrap();
-        assert_eq!(cs137_nuc.decay_record(db).unwrap().id(), cs137_rec.id());
-        assert!((cs137_nuc.half_life::<TotalDecay>() - cs137_rec.half_life_s().value).abs() < 1.0);
-        assert!((cs137_nuc.am() - cs137_rec.atomic_mass_u().value).abs() < 1e-6);
+        assert_eq!(cs137_nuc.decay_record(db).unwrap().id(), cs137.id());
+        assert!((cs137_nuc.half_life::<TotalDecay>() - cs137.half_life_s().value).abs() < 1.0);
+        assert!((cs137_nuc.am() - cs137.atomic_mass_u().value).abs() < 1e-6);
     }
 
     fn assert_db_integrity(db: &DecayDb, allow_fission_none: bool) {
@@ -856,13 +1213,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "emissions-ddep")]
-    #[test]
-    fn ddep_db_integrity_and_acyclic() {
-        assert_db_integrity(DecayDb::ddep(), false);
-    }
-
-    #[cfg(feature = "emissions-all")]
     #[test]
     fn all_db_integrity_and_acyclic() {
         let db = DecayDb::all();

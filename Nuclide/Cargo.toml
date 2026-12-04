@@ -13,9 +13,8 @@ readme = "README.md"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [features]
-default = ["emissions-ddep"]
-emissions-ddep = ["dep:miniz_oxide"]
-emissions-all = ["dep:miniz_oxide"]
+default = ["emissions"]
+emissions = ["dep:miniz_oxide"]
 serde = ["dep:serde"]
 
 [dependencies]
