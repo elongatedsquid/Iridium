@@ -27,6 +27,7 @@ pub(crate) mod constant;
 pub mod decay;
 pub mod decay_db;
 pub(crate) mod element;
+pub mod kinetics;
 mod mmodel;
 pub(crate) mod nstruct;
 pub mod nuclide_id;
@@ -42,6 +43,7 @@ pub use crate::decay_db::{
     NuclideRecordRef, ParentLink,
 };
 pub use crate::element::{Element, NuclideFraction};
+pub use crate::kinetics::{ActivityUnit, EvolveOptions, EvolveResult, Inventory};
 pub use crate::nstruct::Nuclide;
 pub use crate::nuclide_id::{NuclideId, NuclideIdError};
 pub use crate::nuclidedata::lang::Lang;
