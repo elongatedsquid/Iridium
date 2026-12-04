@@ -49,7 +49,9 @@ impl NuclideId {
         if z == 0 || (z as usize) > SYMBOL.len() || a < (z as u16) {
             return None;
         }
-        Some(Self(((z as u32) << 24) | ((a as u32) << 8) | (isomer as u32)))
+        Some(Self(
+            ((z as u32) << 24) | ((a as u32) << 8) | (isomer as u32),
+        ))
     }
 
     /// Construct from a raw packed `u32`, validating bounds.

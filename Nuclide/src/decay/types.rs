@@ -1,13 +1,13 @@
 /// Emit K protons
-pub struct ProtonEmission<const K : usize>;
+pub struct ProtonEmission<const K: usize>;
 
 /// Emit K neutrons
-pub struct NeutronEmission<const K : usize>;
+pub struct NeutronEmission<const K: usize>;
 
 /// Emit K Alpha particles
-pub struct AlphaEmission<const K : usize>;
+pub struct AlphaEmission<const K: usize>;
 /// Emit Alpha particle and K neutrons
-pub struct AlphaNeutron<const K : usize>;
+pub struct AlphaNeutron<const K: usize>;
 /// Emit Neutron and Deuteron
 pub struct NeutronDeuteron;
 /// Emit Neutron and Triton
@@ -44,4 +44,3 @@ pub struct ClusterDecay<const D: usize>;
 pub struct DoubleCluster<const D: usize, const S: usize>;
 /// Full set of possible decay modes
 pub struct TotalDecay;
-

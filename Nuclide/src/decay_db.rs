@@ -318,7 +318,13 @@ impl DecayDb {
             let parent_len = r.u16()?;
             let parent_start = r.u32()?;
 
-            validate_span(&strings, StrSpan { off: cit_off, len: cit_len })?;
+            validate_span(
+                &strings,
+                StrSpan {
+                    off: cit_off,
+                    len: cit_len,
+                },
+            )?;
             if (daughter_start as usize) + (daughter_len as usize) > branch_count
                 || (parent_start as usize) + (parent_len as usize) > parent_count
                 || (emission_start as usize) + (emission_len as usize) > emission_count
@@ -329,7 +335,10 @@ impl DecayDb {
             nuclides.push(NuclideEntry {
                 id,
                 source,
-                citation: StrSpan { off: cit_off, len: cit_len },
+                citation: StrSpan {
+                    off: cit_off,
+                    len: cit_len,
+                },
                 half_life_s: Uncertain::from_opt(hl, Some(hl_err)),
                 atomic_mass_u: Uncertain::from_opt(am, Some(am_err)),
                 specific_activity_bq_per_g: Uncertain::from_opt(sa, Some(sa_err)),
@@ -353,9 +362,16 @@ impl DecayDb {
             let branching_pct = r.f64()?;
             let mode_off = r.u32()?;
             let mode_len = r.u16()?;
-            let mode = StrSpan { off: mode_off, len: mode_len };
+            let mode = StrSpan {
+                off: mode_off,
+                len: mode_len,
+            };
             validate_span(&strings, mode)?;
-            branches.push(BranchEntry { daughter, branching_pct, mode });
+            branches.push(BranchEntry {
+                daughter,
+                branching_pct,
+                mode,
+            });
         }
 
         let mut parents = Vec::with_capacity(parent_count);
@@ -363,7 +379,10 @@ impl DecayDb {
             let raw_p = r.u32()?;
             let parent = NuclideId::from_raw(raw_p).ok_or(DecayDbError::InvalidNuclideId(raw_p))?;
             let branching_pct = r.f64()?;
-            parents.push(ParentLink { parent, branching_pct });
+            parents.push(ParentLink {
+                parent,
+                branching_pct,
+            });
         }
 
         let mut emissions = Vec::with_capacity(emission_count);
@@ -375,7 +394,10 @@ impl DecayDb {
             let kind = EmissionKind::from_u8(r.u8()?);
             let origin_len = r.u16()?;
             let origin_off = r.u32()?;
-            let origin = StrSpan { off: origin_off, len: origin_len };
+            let origin = StrSpan {
+                off: origin_off,
+                len: origin_len,
+            };
             validate_span(&strings, origin)?;
             emissions.push(EmissionEntry {
                 energy_kev: Uncertain::from_opt(e, Some(e_err)),
@@ -391,11 +413,7 @@ impl DecayDb {
             let end = start + nuc.emission_len as usize;
             for (rel, em) in emissions[start..end].iter().enumerate() {
                 if em.energy_kev.value.is_finite() {
-                    energy_index.push((
-                        em.energy_kev.value,
-                        nuc_idx as u32,
-                        (start + rel) as u32,
-                    ));
+                    energy_index.push((em.energy_kev.value, nuc_idx as u32, (start + rel) as u32));
                 }
             }
         }
@@ -637,7 +655,11 @@ mod tests {
     #[test]
     fn ddep_db_loads_and_matches_cs137_and_am241() {
         let db = DecayDb::ddep();
-        assert!(db.len() >= 470, "expected >=470 DDEP nuclides, got {}", db.len());
+        assert!(
+            db.len() >= 470,
+            "expected >=470 DDEP nuclides, got {}",
+            db.len()
+        );
         assert!(db.emission_count() > 10_000);
 
         let cs137 = db.get_by_name("Cs-137").expect("Cs-137 in DDEP");
@@ -659,14 +681,20 @@ mod tests {
                 kinds: Some(&[EmissionKind::Gamma]),
             },
         );
-        assert!(hits.iter().any(|h| h.nuclide == NuclideId::parse("Cs-137").unwrap()));
+        assert!(hits
+            .iter()
+            .any(|h| h.nuclide == NuclideId::parse("Cs-137").unwrap()));
     }
 
     #[cfg(feature = "emissions-all")]
     #[test]
     fn all_db_loads_full_chart_with_isomers_and_decay_chains() {
         let db = DecayDb::all();
-        assert!(db.len() >= 3_500, "expected >=3500 nuclides, got {}", db.len());
+        assert!(
+            db.len() >= 3_500,
+            "expected >=3500 nuclides, got {}",
+            db.len()
+        );
         assert!(db.emission_count() > 50_000);
 
         // DDEP priority preserved for Cs-137
@@ -674,7 +702,9 @@ mod tests {
 
         // Metastable isomer present
         let ba137m = db.get_by_name("Ba-137m").expect("Ba-137m present");
-        assert!(ba137m.emissions().any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
+        assert!(ba137m
+            .emissions()
+            .any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
 
         // Dynamic decay chain traversal for Th-232
         let th232 = NuclideId::parse("Th-232").unwrap();
@@ -685,13 +715,21 @@ mod tests {
 
         // Beta-, beta+, conversion electrons, and Auger electrons present
         let cs137_rec = db.get_by_name("Cs-137").unwrap();
-        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::BetaMinus));
-        assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::ConversionElectron));
+        assert!(cs137_rec
+            .emissions()
+            .any(|e| e.kind == EmissionKind::BetaMinus));
+        assert!(cs137_rec
+            .emissions()
+            .any(|e| e.kind == EmissionKind::ConversionElectron));
         assert!(cs137_rec.emissions().any(|e| e.kind == EmissionKind::Auger));
 
         let na22_rec = db.get_by_name("Na-22").unwrap();
-        assert!(na22_rec.emissions().any(|e| e.kind == EmissionKind::BetaPlus));
-        assert!(na22_rec.emissions().any(|e| e.kind == EmissionKind::Annihilation));
+        assert!(na22_rec
+            .emissions()
+            .any(|e| e.kind == EmissionKind::BetaPlus));
+        assert!(na22_rec
+            .emissions()
+            .any(|e| e.kind == EmissionKind::Annihilation));
 
         // Unified Nuclide <-> DecayDb values
         use crate::decay::TotalDecay;
@@ -714,24 +752,47 @@ mod tests {
             assert!(!rec.citation().trim().is_empty(), "{id} has empty citation");
 
             let hl = rec.half_life_s().value;
-            assert!(!hl.is_finite() || hl > 0.0, "{id} has non-positive half-life {hl}");
+            assert!(
+                !hl.is_finite() || hl > 0.0,
+                "{id} has non-positive half-life {hl}"
+            );
             let am = rec.atomic_mass_u().value;
-            assert!(!am.is_finite() || am > 0.0, "{id} has non-positive atomic mass {am}");
+            assert!(
+                !am.is_finite() || am > 0.0,
+                "{id} has non-positive atomic mass {am}"
+            );
             let sa = rec.specific_activity_bq_per_g().value;
-            assert!(!sa.is_finite() || sa >= 0.0, "{id} has negative specific activity {sa}");
+            assert!(
+                !sa.is_finite() || sa >= 0.0,
+                "{id} has negative specific activity {sa}"
+            );
 
             let mut prev_e = 0.0_f64;
             let mut seen_ems: HashSet<(i64, i64, EmissionKind, &str)> = HashSet::new();
             for em in rec.emissions() {
                 let e = em.energy_kev.value;
                 let i = em.intensity_pct.value;
-                assert!(e.is_finite() && e > 0.0, "{id} has invalid emission energy {e}");
-                assert!(i.is_finite() && i > 0.0, "{id} has invalid emission intensity {i}");
+                assert!(
+                    e.is_finite() && e > 0.0,
+                    "{id} has invalid emission energy {e}"
+                );
+                assert!(
+                    i.is_finite() && i > 0.0,
+                    "{id} has invalid emission intensity {i}"
+                );
                 assert!(e >= prev_e, "{id} has unsorted emissions ({e} < {prev_e})");
                 prev_e = e;
-                assert!(!em.origin.trim().is_empty(), "{id} has empty emission origin");
+                assert!(
+                    !em.origin.trim().is_empty(),
+                    "{id} has empty emission origin"
+                );
 
-                let key = ((e * 1e4).round() as i64, (i * 1e6).round() as i64, em.kind, em.origin);
+                let key = (
+                    (e * 1e4).round() as i64,
+                    (i * 1e6).round() as i64,
+                    em.kind,
+                    em.origin,
+                );
                 assert!(seen_ems.insert(key), "{id} has duplicate emission {key:?}");
             }
 
@@ -805,11 +866,18 @@ mod tests {
         assert_db_integrity(db, true);
 
         // Verify previously self-looping 0+X IT isomers are now separate isomers decaying to ground state
-        for (iso_name, gs_name) in [("Br-92m", "Br-92"), ("Eu-140m", "Eu-140"), ("Tm-162m", "Tm-162")] {
-            let iso = db.get_by_name(iso_name).unwrap_or_else(|| panic!("{iso_name} missing"));
+        for (iso_name, gs_name) in [
+            ("Br-92m", "Br-92"),
+            ("Eu-140m", "Eu-140"),
+            ("Tm-162m", "Tm-162"),
+        ] {
+            let iso = db
+                .get_by_name(iso_name)
+                .unwrap_or_else(|| panic!("{iso_name} missing"));
             let gs_id = NuclideId::parse(gs_name).unwrap();
             assert!(
-                iso.daughters().any(|b| b.daughter == Some(gs_id) && b.mode.eq_ignore_ascii_case("IT")),
+                iso.daughters()
+                    .any(|b| b.daughter == Some(gs_id) && b.mode.eq_ignore_ascii_case("IT")),
                 "{iso_name} should have IT branch to {gs_name}"
             );
         }
@@ -820,10 +888,13 @@ mod tests {
             ("Si-23", "EC2P", "Na-21"),
             ("S-27", "B+2P", "Al-25"),
         ] {
-            let rec = db.get_by_name(parent).unwrap_or_else(|| panic!("{parent} missing"));
+            let rec = db
+                .get_by_name(parent)
+                .unwrap_or_else(|| panic!("{parent} missing"));
             let d_id = NuclideId::parse(daughter).unwrap();
             assert!(
-                rec.daughters().any(|b| b.daughter == Some(d_id) && b.mode.eq_ignore_ascii_case(mode)),
+                rec.daughters()
+                    .any(|b| b.daughter == Some(d_id) && b.mode.eq_ignore_ascii_case(mode)),
                 "{parent} should resolve {mode} -> {daughter}"
             );
         }

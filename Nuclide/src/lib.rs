@@ -11,40 +11,40 @@
   - Elemental data including : ionization levels, various atomic radii and electronegativity measures
   - Hardcoded data. Unlike more advanced libraries, all data is hardcoded or computed resulting in a condensed standalone library. It is believed by the author to be the largest standalone nuclide library in any language
   - Some multi-lingual support. Elements can be identified/named by their name in English,Spanish,French,Russian,German,and Polish
-  
+
   Some features that are absent by design
 
   - Data on macroscopic properties, like melting point or abundance, are beyond the scope of this library which intends to model individual atoms.
   - Error bounds. Introduce levels of complexity that are beyond the intention of the library. For accurate proper modeling look for more
    specialized libraries.
   - Data on discovery and other metainformation. Not considered useful in application.
-  
- 
+
+
 
 */
 #![allow(non_snake_case)]
 
-mod traits;
-pub(crate) mod nuclidedata;
-pub(crate) mod nstruct;
+pub(crate) mod constant;
 pub mod decay;
 pub mod decay_db;
+pub(crate) mod element;
+mod mmodel;
+pub(crate) mod nstruct;
 pub mod nuclide_id;
+pub(crate) mod nuclidedata;
 pub mod particle;
 mod rng;
-mod mmodel;
-pub(crate) mod constant;
-pub(crate) mod element;
+mod traits;
 pub mod uncertain;
 
-pub use crate::traits::{ChemElement,Isotope};
-pub use crate::nstruct::Nuclide;
 pub use crate::decay_db::{
-    DataSource, DecayBranchRef, DecayDb, DecayDbError, EmissionFilter, EmissionKind,
-    EmissionMatch, EmissionRef, NuclideRecordRef, ParentLink,
+    DataSource, DecayBranchRef, DecayDb, DecayDbError, EmissionFilter, EmissionKind, EmissionMatch,
+    EmissionRef, NuclideRecordRef, ParentLink,
 };
+pub use crate::element::{Element, NuclideFraction};
+pub use crate::nstruct::Nuclide;
 pub use crate::nuclide_id::{NuclideId, NuclideIdError};
-pub use crate::particle::{AntiBaryon, AntiLepton, Baryon, Lepton, Particle};
-pub use crate::element::{Element,NuclideFraction};
 pub use crate::nuclidedata::lang::Lang;
+pub use crate::particle::{AntiBaryon, AntiLepton, Baryon, Lepton, Particle};
+pub use crate::traits::{ChemElement, Isotope};
 pub use crate::uncertain::Uncertain;

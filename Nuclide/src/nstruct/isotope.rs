@@ -1,34 +1,25 @@
-use crate::traits::{ChemElement,Isotope};
 use crate::nstruct::core::Nuclide;
+use crate::traits::{ChemElement, Isotope};
 
 use crate::constant::*;
-use crate::mmodel::mass_model;
 use crate::decay::DecayMode;
-use crate::nuclidedata::half_life::HALF_LIFE;
+use crate::mmodel::mass_model;
 use crate::nuclidedata::decay_chain::DECAY_CHAIN;
-use crate::Particle;
+use crate::nuclidedata::half_life::HALF_LIFE;
 use crate::rng::rand;
+use crate::Particle;
 
-use crate::decay::is_mode_recorded;
+use crate::decay::decayimpl::decayindex;
 use crate::decay::dhelper::decay_mode_idx;
 use crate::decay::dhelper::decay_select;
-use crate::decay::decayimpl::decayindex;
-
-
-
-
+use crate::decay::is_mode_recorded;
 
 impl Isotope for Nuclide {
-
-    
     fn mass_deficit(&self) -> f64 {
-        let (p,n) = self.proton_neutron();
-        ( PROTONMASS* p as f64
-            + ELECTRONMASS * p as f64
-            + NEUTRONMASS * n as f64)
-            - self.am()
+        let (p, n) = self.proton_neutron();
+        (PROTONMASS * p as f64 + ELECTRONMASS * p as f64 + NEUTRONMASS * n as f64) - self.am()
     }
-    
+
     fn binding_energy(&self) -> f64 {
         let (z, a) = (
             self.proton_neutron().0,
@@ -36,22 +27,20 @@ impl Isotope for Nuclide {
         );
         mass_model(a, z)
     }
-    
-   
-   fn branching_ratio<T: DecayMode>(&self) -> f64{
-      let idx = self.nuclide_index() * 6 + 5; 
-      match decayindex::<T>(idx){
-        Some(x) => x as f64/FLOAT_64,
-        None => f64::NAN,
-      }
+
+    fn branching_ratio<T: DecayMode>(&self) -> f64 {
+        let idx = self.nuclide_index() * 6 + 5;
+        match decayindex::<T>(idx) {
+            Some(x) => x as f64 / FLOAT_64,
+            None => f64::NAN,
+        }
     }
-    
+
     fn half_life<T: DecayMode>(&self) -> f64 {
-       let branch = self.branching_ratio::<T>();
-       HALF_LIFE[self.nuclide_index()]/branch
-       
+        let branch = self.branching_ratio::<T>();
+        HALF_LIFE[self.nuclide_index()] / branch
     }
-    
+
     fn mean_lifetime<T: DecayMode>(&self) -> f64 {
         //reciprocal of ln(2) average lifespan of a particle
         self.half_life::<T>() * std::f64::consts::LOG2_E
@@ -61,22 +50,20 @@ impl Isotope for Nuclide {
     fn decay_constant<T: DecayMode>(&self) -> f64 {
         self.mean_lifetime::<T>().recip()
     }
-    
-    
-    /// Returns probability of decay 
-    fn decay_probability<T: DecayMode>(&self, time: f64) -> f64{
-           1.0 - (-self.decay_constant::<T>() * time).exp()
+
+    /// Returns probability of decay
+    fn decay_probability<T: DecayMode>(&self, time: f64) -> f64 {
+        1.0 - (-self.decay_constant::<T>() * time).exp()
     }
-    
-    fn daughter_theoretical<T: DecayMode>(&self) -> Option<Self>{
-    	T::decay_result(self)
+
+    fn daughter_theoretical<T: DecayMode>(&self) -> Option<Self> {
+        T::decay_result(self)
     }
 
     //lowest probability is 1/u64::MAX
     ///Returns true if the nuclide would have decayed in the time given. The nuclide remains unchanged
     fn decay_time<T: DecayMode>(&self, time: f64) -> bool {
-        let prob =
-            ((1.0 - (-self.decay_constant::<T>() * time).exp()) * FLOAT_64) as u64;
+        let prob = ((1.0 - (-self.decay_constant::<T>() * time).exp()) * FLOAT_64) as u64;
 
         prob > rand()
     }
@@ -84,32 +71,23 @@ impl Isotope for Nuclide {
     /// Returns the probable decay modes  as a string
     fn decay_string(&self) -> String {
         let mut unu_alea =
-            ((DECAY_CHAIN[self.nuclide_index() * 6] as f64 / FLOAT_64) * 100.0)
-                .to_string();
+            ((DECAY_CHAIN[self.nuclide_index() * 6] as f64 / FLOAT_64) * 100.0).to_string();
         unu_alea.truncate(4);
         unu_alea.push_str("% ");
-        let mut doua_alea = ((DECAY_CHAIN[self.nuclide_index() * 6 + 1] as f64
-            / FLOAT_64)
-            * 100.0)
-            .to_string();
+        let mut doua_alea =
+            ((DECAY_CHAIN[self.nuclide_index() * 6 + 1] as f64 / FLOAT_64) * 100.0).to_string();
         doua_alea.truncate(4);
         doua_alea.push_str("% ");
-        let mut trei_alea = ((DECAY_CHAIN[self.nuclide_index() * 6 + 2] as f64
-            / FLOAT_64)
-            * 100.0)
-            .to_string();
+        let mut trei_alea =
+            ((DECAY_CHAIN[self.nuclide_index() * 6 + 2] as f64 / FLOAT_64) * 100.0).to_string();
         trei_alea.truncate(4);
         trei_alea.push_str("% ");
-        let mut patru_alea = ((DECAY_CHAIN[self.nuclide_index() * 6 + 3] as f64
-            / FLOAT_64)
-            * 100.0)
-            .to_string();
+        let mut patru_alea =
+            ((DECAY_CHAIN[self.nuclide_index() * 6 + 3] as f64 / FLOAT_64) * 100.0).to_string();
         patru_alea.truncate(4);
         patru_alea.push_str("% ");
-        let mut cinci_alea = ((DECAY_CHAIN[self.nuclide_index() * 6 + 4] as f64
-            / FLOAT_64)
-            * 100.0)
-            .to_string();
+        let mut cinci_alea =
+            ((DECAY_CHAIN[self.nuclide_index() * 6 + 4] as f64 / FLOAT_64) * 100.0).to_string();
         cinci_alea.truncate(4);
         cinci_alea.push_str("% ");
 
@@ -194,26 +172,25 @@ impl Isotope for Nuclide {
             decayvec.join("")
         }
     }
-    
-    fn daughter_energetic<T: DecayMode>(&mut self) -> (f64,Vec<Particle>){
+
+    fn daughter_energetic<T: DecayMode>(&mut self) -> (f64, Vec<Particle>) {
         T::decay(self)
     }
-    
-    
-    fn daughter<T: DecayMode>(&self) -> Option<Self>{
-        if is_mode_recorded::<T>(self){
-          return T::decay_result(self)
+
+    fn daughter<T: DecayMode>(&self) -> Option<Self> {
+        if is_mode_recorded::<T>(self) {
+            return T::decay_result(self);
         }
         None
     }
-    
+
     /// Q-value (total energy) of a nuclear decay, regardless of whether it is observed
     /// # NAN
     /// Returns NAN if this decay mode results in a nonexistent nuclide
-    fn decay_q<T: DecayMode>(&self) -> f64{
+    fn decay_q<T: DecayMode>(&self) -> f64 {
         T::q_value(self)
-    } 
-    
+    }
+
     /**
     Returns the name and isotope number of the nuclide
 
@@ -231,52 +208,47 @@ impl Isotope for Nuclide {
     fn decay<T: DecayMode>(&mut self, mut time: f64) -> (f64, Vec<Particle>) {
         let mut total_energy = 0f64;
         let mut particlevec = vec![];
-        
-        if T::decay_index() == 254u8{
-       
-        loop {
-        
-        // Obtain index of decay branch
-        let (b,b_idx) = decay_mode_idx(self);
-       
-        let idx = self.nuclide_index() * 6usize + b_idx as usize; 
 
-        let ratio = (DECAY_CHAIN[idx] as f64)/FLOAT_64;
-        
-        let mean_time = (HALF_LIFE[self.nuclide_index()]/ratio) * std::f64::consts::LOG2_E; 
+        if T::decay_index() == 254u8 {
+            loop {
+                // Obtain index of decay branch
+                let (b, b_idx) = decay_mode_idx(self);
 
-        if mean_time >= time || mean_time == f64::INFINITY{
-          return (total_energy,particlevec)
-        }
-        
-        let (energy, p_vector) = decay_select(self,b);
-        particlevec.extend_from_slice(&p_vector[..]);
-        total_energy+=energy;
-        time-=mean_time;
-        
-        }
-        
+                let idx = self.nuclide_index() * 6usize + b_idx as usize;
+
+                let ratio = (DECAY_CHAIN[idx] as f64) / FLOAT_64;
+
+                let mean_time =
+                    (HALF_LIFE[self.nuclide_index()] / ratio) * std::f64::consts::LOG2_E;
+
+                if mean_time >= time || mean_time == f64::INFINITY {
+                    return (total_energy, particlevec);
+                }
+
+                let (energy, p_vector) = decay_select(self, b);
+                particlevec.extend_from_slice(&p_vector[..]);
+                total_energy += energy;
+                time -= mean_time;
+            }
         } // end if
-      
-        loop{
-         
-             if !is_mode_recorded::<T>(self){
-                return (total_energy,particlevec)
-             }
-      
-             let mean_time = self.mean_lifetime::<T>();
-             
-             if mean_time >= time || mean_time.is_infinite() || mean_time.is_nan(){
-                return (total_energy,particlevec)
-             }
-             
-             let (energy, p_vector) = T::decay(self);
-          
-             particlevec.extend_from_slice(&p_vector[..]);
-             total_energy+=energy;
-             
-             time-=mean_time;
-          } 
+
+        loop {
+            if !is_mode_recorded::<T>(self) {
+                return (total_energy, particlevec);
+            }
+
+            let mean_time = self.mean_lifetime::<T>();
+
+            if mean_time >= time || mean_time.is_infinite() || mean_time.is_nan() {
+                return (total_energy, particlevec);
+            }
+
+            let (energy, p_vector) = T::decay(self);
+
+            particlevec.extend_from_slice(&p_vector[..]);
+            total_energy += energy;
+
+            time -= mean_time;
+        }
     }
-    
- }   
+}

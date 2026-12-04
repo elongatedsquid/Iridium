@@ -1,16 +1,16 @@
-use crate::nuclidedata::{index::{SYMBOL,SYMBOL_INDEX},lang::*, spinparity::SPIN_PARITY};
-use crate::mmodel::mass_model;
 use crate::constant::*;
-use crate::traits::{ChemElement};
-
-
-
-
+use crate::mmodel::mass_model;
+use crate::nuclidedata::{
+    index::{SYMBOL, SYMBOL_INDEX},
+    lang::*,
+    spinparity::SPIN_PARITY,
+};
+use crate::traits::ChemElement;
 
 /// Efficient representation of nuclide
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Nuclide {
-     idx: usize,
+    idx: usize,
 }
 
 impl std::fmt::Display for Nuclide {
@@ -20,18 +20,16 @@ impl std::fmt::Display for Nuclide {
     }
 }
 
-impl std::str::FromStr for Nuclide{
+impl std::str::FromStr for Nuclide {
+    type Err = &'static str;
 
-     type Err = &'static str;
-     
-  fn from_str(input: &str) -> Result<Self,Self::Err>{
-      match Nuclide::new(input){
-         Some(x) => Ok(x), 
-         None => Err("Parsing error"),
-      }
-     } 
-  
-  }
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        match Nuclide::new(input) {
+            Some(x) => Ok(x),
+            None => Err("Parsing error"),
+        }
+    }
+}
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for Nuclide {
@@ -49,38 +47,40 @@ impl<'de> serde::Deserialize<'de> for Nuclide {
 }
 
 impl Nuclide {
-
-/// Initializes a new Nuclide from  a string representation.
-/// Currently the input must be of the form {Symbol}-{Nucleon count}
-/// ```
-///         use ::Nuclide::Nuclide;
-///          
-///         let u235 = Nuclide::new("U-235").unwrap();
-///         assert_eq!(u235.to_string(),"U-235");
-/// ```
+    /// Initializes a new Nuclide from  a string representation.
+    /// Currently the input must be of the form {Symbol}-{Nucleon count}
+    /// ```
+    ///         use ::Nuclide::Nuclide;
+    ///          
+    ///         let u235 = Nuclide::new("U-235").unwrap();
+    ///         assert_eq!(u235.to_string(),"U-235");
+    /// ```
     pub fn new(input: &str) -> Option<Nuclide> {
-        let [symbol, nucleons_str]: [&str; 2] = input.split('-')
-            .collect::<Vec<&str>>()
-            .try_into()
-            .ok()?;
+        let [symbol, nucleons_str]: [&str; 2] =
+            input.split('-').collect::<Vec<&str>>().try_into().ok()?;
 
         let nucleons = nucleons_str.parse::<usize>().ok()?;
 
-        let z_offset = SYMBOL.iter().position(|&element_str| element_str == symbol)?;
+        let z_offset = SYMBOL
+            .iter()
+            .position(|&element_str| element_str == symbol)?;
         let (start, a_min, a_max) = SYMBOL_INDEX[z_offset];
-        (a_min..=a_max).contains(&nucleons)
-            .then_some(Nuclide {idx: start + nucleons - a_min})
-    }
-    
-    /// In : proton, neutron
-    /// Out: Nuclide  
-    pub fn from_nucleons_unchecked(protons: usize, neutrons: usize) -> Self{
-        let (start, a_min, _) = SYMBOL_INDEX[protons - 1];
-        let a = protons + neutrons;
-        Nuclide {idx: start + a - a_min}
+        (a_min..=a_max).contains(&nucleons).then_some(Nuclide {
+            idx: start + nucleons - a_min,
+        })
     }
 
-    /// In: proton, neutron 
+    /// In : proton, neutron
+    /// Out: Nuclide  
+    pub fn from_nucleons_unchecked(protons: usize, neutrons: usize) -> Self {
+        let (start, a_min, _) = SYMBOL_INDEX[protons - 1];
+        let a = protons + neutrons;
+        Nuclide {
+            idx: start + a - a_min,
+        }
+    }
+
+    /// In: proton, neutron
     /// Returns None if the Nuclide doesn't exist
     pub fn from_nucleons(protons: usize, neutrons: usize) -> Option<Self> {
         if protons == 0 {
@@ -89,20 +89,21 @@ impl Nuclide {
 
         let (start, a_min, a_max) = *SYMBOL_INDEX.get(protons - 1)?;
         let a = protons + neutrons;
-        (a_min..=a_max).contains(&a)
-            .then_some(Nuclide {idx: start + a - a_min})
+        (a_min..=a_max).contains(&a).then_some(Nuclide {
+            idx: start + a - a_min,
+        })
     }
-    
+
     /// Construct a nuclide from the unique index. Avoid direct use as no checks are performed to ensure that it is valid
     pub fn assign(idx: usize) -> Self {
         Self { idx }
     }
-    
-   /// Transforms a nuclide from the unique index.
+
+    /// Transforms a nuclide from the unique index.
     pub fn change(&mut self, idx: usize) {
         self.idx = idx;
     }
-    
+
     /// Returns the approximate mass and binding energy of a nuclide, theorectical or real, using the DZ-10 mass model.
     pub fn create(z: usize, n: usize) -> (f64, f64) {
         let b_e = mass_model(z + n, z);
@@ -111,7 +112,7 @@ impl Nuclide {
             b_e,
         )
     }
-    
+
     /// Returns the underlying unique value. Can be used in conjunction with "assign" and "change" to rapidly create or
     /// convert nuclides without decay
     pub fn nuclide_index(&self) -> usize {
@@ -125,17 +126,17 @@ impl Nuclide {
         let a = self.idx - start + a_min;
         (z, a)
     }
-    
+
     ///Returns the element name.     
     pub fn element_name(&self, lang: Lang) -> String {
         let idx = self.atomic_num().wrapping_sub(1) as usize;
-        match lang{
-          Lang::En => NAME_EN[idx].to_string(),
-          Lang::Es => NAME_ES[idx].to_string(),
-          Lang::Pl => NAME_PL[idx].to_string(),
-          Lang::De => NAME_DE[idx].to_string(),
-          Lang::Fr => NAME_FR[idx].to_string(),
-          Lang::Ru => NAME_RU[idx].to_string(),
+        match lang {
+            Lang::En => NAME_EN[idx].to_string(),
+            Lang::Es => NAME_ES[idx].to_string(),
+            Lang::Pl => NAME_PL[idx].to_string(),
+            Lang::De => NAME_DE[idx].to_string(),
+            Lang::Fr => NAME_FR[idx].to_string(),
+            Lang::Ru => NAME_RU[idx].to_string(),
         }
     }
 
@@ -150,13 +151,13 @@ impl Nuclide {
         let (z, n) = self.proton_neutron();
         mass_model(z + n, z) - mass_model(z + n - 1, z)
     }
-    
+
     /// Approximate proton separation energy
     pub fn proton_separation(&self) -> f64 {
         let (z, n) = self.proton_neutron();
         mass_model(z + n, z) - mass_model(z + n - 1, z - 1)
     }
-    
+
     /// returns a vector of all isotopes of the element
     pub fn isotope_list(&self) -> Vec<Self> {
         let proton = self.atomic_num() as usize;
@@ -190,13 +191,13 @@ impl Nuclide {
             .map(Nuclide::assign)
             .collect::<Vec<Self>>()
     }
-    
+
     /// Produces a list of all nuclides that share the same atomic number as the selected nuclide
     pub fn isobar_list(&self) -> Vec<Self> {
         let table = Nuclide::list();
         let mut isobars = vec![];
         let a = self.proton_neutron().0 + self.proton_neutron().1;
-        for i in table{
+        for i in table {
             let (z, n) = i.proton_neutron();
             if (z + n) == a {
                 isobars.push(i)
@@ -234,8 +235,4 @@ impl Nuclide {
     pub fn spin_parity(&self) -> (i8, i8) {
         SPIN_PARITY[self.idx]
     }
-    
-
-    
 }
-

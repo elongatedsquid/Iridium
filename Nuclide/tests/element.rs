@@ -12,4 +12,3 @@ fn elements_have_valid_nuclide_fractions() {
 }
 
 // TODO more tests
-

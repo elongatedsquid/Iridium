@@ -3,49 +3,45 @@
 
 */
 
-
 /// Languages
 ///
 /// English Spanish,French, Russian, German, and Polish are supported
 #[repr(u8)]
-#[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Lang{
-   En, 
-   Es,
-   Fr,
-   Ru,
-   Pl,
-   De
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lang {
+    En,
+    Es,
+    Fr,
+    Ru,
+    Pl,
+    De,
 }
 
+impl std::str::FromStr for Lang {
+    type Err = &'static str;
 
-impl std::str::FromStr for Lang{
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let x = input.to_lowercase();
 
-     type Err = &'static str;
-     
-  fn from_str(input: &str) -> Result<Self,Self::Err>{
-     let x = input.to_lowercase();
-     
-     match x.as_str(){
-     "en" => Ok(Self::En),
-     "english" => Ok(Self::En),
-     "es" => Ok(Self::Es),
-     "español" => Ok(Self::Es), // Native language 
-     "espanol" => Ok(Self::Es), // Native language using English keyboard
-     "fr" => Ok(Self::Fr),
-     "français" => Ok(Self::Fr),
-     "francais" => Ok(Self::Fr), // With English keyboard
-     "pl" => Ok(Self::Pl),
-     "polski" => Ok(Self::Pl),
-     "de" => Ok(Self::De),
-     "deutsch" => Ok(Self::De), 
-     "ru" => Ok(Self::Ru),
-     "русский" => Ok(Self::Ru),
-     _=> Err("Not a supported language; Try using ISO-639-1:2002 notation")
-     }
-  }  
+        match x.as_str() {
+            "en" => Ok(Self::En),
+            "english" => Ok(Self::En),
+            "es" => Ok(Self::Es),
+            "español" => Ok(Self::Es), // Native language
+            "espanol" => Ok(Self::Es), // Native language using English keyboard
+            "fr" => Ok(Self::Fr),
+            "français" => Ok(Self::Fr),
+            "francais" => Ok(Self::Fr), // With English keyboard
+            "pl" => Ok(Self::Pl),
+            "polski" => Ok(Self::Pl),
+            "de" => Ok(Self::De),
+            "deutsch" => Ok(Self::De),
+            "ru" => Ok(Self::Ru),
+            "русский" => Ok(Self::Ru),
+            _ => Err("Not a supported language; Try using ISO-639-1:2002 notation"),
+        }
+    }
 }
-
 
 #[rustfmt::skip]
 pub(crate) const NAME_EN: [&str; 118] = [
@@ -81,7 +77,6 @@ pub(crate) const NAME_EN: [&str; 118] = [
        "Nihonium"     , "Flerovium"    , "Moscovium"    , "Livermorium"   , 
        "Tennessine"   , "Oganesson"    ,
 ];
-
 
 #[rustfmt::skip]
 pub(crate) const NAME_ES : [&str; 118] = [
@@ -152,8 +147,6 @@ pub(crate) const NAME_FR: [&str; 118] = [
        "Nihonium"     , "Flérovium"    , "Moscovium"    , "Livermorium"   , 
        "Tennesse"     , "Oganesson"    ,
 ];
-
-
 
 #[rustfmt::skip]
 pub(crate) const NAME_PL: [&str; 118] = [

@@ -1,5 +1,5 @@
+use ::Nuclide::decay::{AlphaEmission, ElectronEmission, TotalDecay};
 use ::Nuclide::{Isotope, Nuclide};
-use ::Nuclide::decay::{AlphaEmission, TotalDecay, ElectronEmission};
 
 /*
  Tests to perform 3
@@ -56,11 +56,15 @@ const _ISOBAR_COUNT: [u8; 295] = [
 #[test]
 fn decay_test() {
     let uranium = Nuclide::new("U-235").unwrap();
-    let thorium = uranium.daughter::<AlphaEmission<1>>().expect("Alpha decay of U-235 valid");
+    let thorium = uranium
+        .daughter::<AlphaEmission<1>>()
+        .expect("Alpha decay of U-235 valid");
     let expected = Nuclide::new("Th-231").unwrap();
     assert_eq!(thorium, expected, "{thorium} != {expected}");
 
-    let pa = thorium.daughter::<ElectronEmission<1>>().expect("Electron emission of Th-231 valid");
+    let pa = thorium
+        .daughter::<ElectronEmission<1>>()
+        .expect("Electron emission of Th-231 valid");
     let expected = Nuclide::new("Pa-231").unwrap();
     assert_eq!(pa, expected, "{pa} != {expected}");
 }
@@ -148,19 +152,19 @@ empirical values. The mass error however is, and one can see that the current mo
 // fn mass_model() {
 //     const MASS_ERROR: f64 = 0.29677;
 //     const BE_ERROR: f64 = 235.01;
-// 
+//
 //     let nuclides = Nuclide::list(); // List of all nuclides
-// 
+//
 //     for atom in nuclides.iter() {
 //         let (proton, neutron) = atom.proton_neutron();
 //         let (mass, be) = Nuclide::create(proton, neutron);
-// 
+//
 //         let masshi = atom.am() + MASS_ERROR;
 //         let masslo = atom.am() - MASS_ERROR;
-// 
+//
 //         let be_hi = atom.mass_deficit_ev() + BE_ERROR;
 //         let be_lo = atom.mass_deficit_ev() - BE_ERROR;
-// 
+//
 //         assert!(mass < masshi && mass > masslo);
 //         assert!(be < be_hi && be > be_lo);
 //     }
