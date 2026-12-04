@@ -118,7 +118,7 @@ impl Nuclide {
     pub fn create(z: usize, n: usize) -> (f64, f64) {
         let b_e = mass_model(z + n, z);
         (
-            (z as f64 * PROTONMASS + n as f64 * NEUTRONMASS) - (b_e / DALTON_MeV),
+            (z as f64 * PROTONMASS + n as f64 * NEUTRONMASS) - (b_e / DALTON_MEV),
             b_e,
         )
     }
@@ -126,7 +126,7 @@ impl Nuclide {
     /// Empirical atomic mass excess `Δ = (M - A) · u c²` in keV (AME2020 / CODATA 2022).
     pub fn mass_excess_kev(&self) -> f64 {
         let (_, a) = self.isotope();
-        (self.am() - a as f64) * DALTON_MeV * 1_000.0
+        (self.am() - a as f64) * DALTON_MEV * 1_000.0
     }
 
     /// Empirical total nuclear binding energy in MeV from neutral atomic masses (AME2020):
@@ -134,7 +134,7 @@ impl Nuclide {
     pub fn empirical_binding_energy(&self) -> f64 {
         let (z, n) = self.proton_neutron();
         let h1_mass = ATOMIC_MASS[0];
-        (z as f64 * h1_mass + n as f64 * NEUTRONMASS - self.am()) * DALTON_MeV
+        (z as f64 * h1_mass + n as f64 * NEUTRONMASS - self.am()) * DALTON_MEV
     }
 
     /// Empirical nuclear binding energy per nucleon `B(Z, N) / A` in MeV.

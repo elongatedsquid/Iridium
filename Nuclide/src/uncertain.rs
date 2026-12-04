@@ -1,7 +1,6 @@
 use std::fmt;
 
-/// Avogadro constant in mol⁻¹ (exact SI definition).
-const AVOGADRO: f64 = 6.022_140_76e23;
+use crate::constant::AVOGADRO;
 
 /// A scalar quantity with an optional 1σ symmetric uncertainty.
 #[derive(Copy, Clone, Debug, PartialEq)]

@@ -146,7 +146,7 @@ pub(crate) fn max(x: Nuclide, y: Nuclide) -> (Nuclide, Nuclide) {
 }
 
 pub(crate) fn theoretical_mass(p: usize, n: usize) -> f64 {
-    ((p as f64) * PROTONMASS + (n as f64) * NEUTRONMASS) - (mass_model(p + n, p) * MeV_DALTON)
+    ((p as f64) * PROTONMASS + (n as f64) * NEUTRONMASS) - (mass_model(p + n, p) * MEV_DALTON)
 }
 
 pub(crate) fn elementary_mass(p: usize, n: usize, e: usize, neu: usize) -> f64 {

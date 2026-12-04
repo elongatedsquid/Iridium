@@ -322,6 +322,16 @@ pub struct NuclideRecordRef<'a> {
     entry: &'a NuclideEntry,
 }
 
+impl fmt::Debug for NuclideRecordRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NuclideRecordRef")
+            .field("id", &self.entry.id)
+            .field("source", &self.entry.source)
+            .field("half_life_s", &self.entry.half_life_s)
+            .finish()
+    }
+}
+
 impl<'a> NuclideRecordRef<'a> {
     pub const fn id(&self) -> NuclideId {
         self.entry.id
@@ -490,6 +500,16 @@ pub struct DecayDb {
     fission_yields: Vec<FissionYieldRef>,
     /// Pre-sorted `(energy_kev, nuclide_idx, emission_idx)` for `O(log M)` energy queries.
     energy_index: Vec<(f64, u32, u32)>,
+}
+
+impl fmt::Debug for DecayDb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DecayDb")
+            .field("nuclides", &self.nuclides.len())
+            .field("emissions", &self.emissions.len())
+            .field("fission_yields", &self.fission_yields.len())
+            .finish()
+    }
 }
 
 impl DecayDb {
@@ -948,15 +968,20 @@ impl<'a> Reader<'a> {
     }
 
     fn u16(&mut self) -> Result<u16, DecayDbError> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
     }
 
     fn u32(&mut self) -> Result<u32, DecayDbError> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     fn f64(&mut self) -> Result<f64, DecayDbError> {
-        Ok(f64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+        let b = self.take(8)?;
+        Ok(f64::from_le_bytes([
+            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        ]))
     }
 
     fn uncertain_f64(&mut self) -> Result<Uncertain<f64>, DecayDbError> {

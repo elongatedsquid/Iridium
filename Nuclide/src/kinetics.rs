@@ -23,7 +23,7 @@ use crate::decay_db::{DecayDb, DecayModeKind};
 use crate::nuclide_id::NuclideId;
 
 /// Exact SI / CODATA 2022 Avogadro constant $N_A$ in $\text{mol}^{-1}$.
-pub const AVOGADRO: f64 = 6.022_140_76e23;
+pub const AVOGADRO: f64 = crate::constant::AVOGADRO;
 
 /// Exact BIPM/ICRU definition of 1 Curie in Becquerels ($3.7 \times 10^{10}\text{ Bq}$).
 pub const BQ_PER_CURIE: f64 = 3.7e10;

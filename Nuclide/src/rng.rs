@@ -39,7 +39,7 @@ impl DecayRng {
 fn default_xor() -> u64 {
     let mut x = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_nanos() as u64;
 
     x ^= x.wrapping_shr(12);

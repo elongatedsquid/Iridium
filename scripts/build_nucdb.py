@@ -129,6 +129,10 @@ def clean_unc(val: float) -> float:
 def compute_specific_activity(
     hl_s: float, hl_err: float, mass_u: float, mass_err: float
 ) -> tuple[float, float]:
+    """Compute specific activity A_sp = (ln 2 * N_A) / (T_1/2 * M) in Bq/g
+    (exact SI/CODATA 2022 N_A = 6.02214076e23 mol^-1), propagating independent
+    1-sigma uncertainties in quadrature: sigma_A / A = sqrt((sigma_T / T)^2 + (sigma_M / M)^2).
+    """
     if math.isinf(hl_s):
         return 0.0, math.nan
     if not (math.isfinite(hl_s) and hl_s > 0.0 and math.isfinite(mass_u) and mass_u > 0.0):

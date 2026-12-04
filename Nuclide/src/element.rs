@@ -11,7 +11,7 @@ use crate::Nuclide;
 // - calculate element mass const for each element
 // - #![warn(missing_docs)]
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 /// Struct representing a fractional composition of multiple isotopes
 pub struct NuclideFraction {
     pub fractions: Vec<(Nuclide, f64)>,
@@ -66,7 +66,11 @@ impl NuclideFraction {
     }
 
     fn first(&self) -> &Nuclide {
-        &self.fractions.first().unwrap().0
+        &self
+            .fractions
+            .first()
+            .expect("invariant: NuclideFraction is always non-empty")
+            .0
     }
 
     fn weighted_property<F: Fn(&Nuclide) -> f64>(&self, map: F) -> f64 {
