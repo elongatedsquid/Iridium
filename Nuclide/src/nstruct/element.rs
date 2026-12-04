@@ -37,11 +37,11 @@ impl ChemElement for Nuclide {
         THERMOCHEMICAL_ELECTRO_NEGATIVE[self.atomic_num() as usize - 1]
     }
 
-    ///Returns the Mullikan, or absolute, electronegativity in kj/mol
-    fn mullikan_en(&self) -> f64 {
-        (self.ionization_energies(1).unwrap() + ELECTRON_AFFINITY[self.atomic_num() as usize - 1])
-            * 1.97E-3
-            + 0.19
+    /// Returns the Mulliken (absolute) electronegativity on the Pauling scale:
+    /// `EN_M = 1.97e-3 * (IE_1 + EA) + 0.19` (kJ/mol), or `None` for Z > 110 where IE_1 is unknown.
+    fn mullikan_en(&self) -> Option<f64> {
+        let ie1 = self.ionization_energies(1)?;
+        Some((ie1 + ELECTRON_AFFINITY[self.atomic_num() as usize - 1]) * 1.97E-3 + 0.19)
     }
 
     ///Allen Electronegativity

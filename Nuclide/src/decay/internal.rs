@@ -1283,8 +1283,8 @@ impl InternalDecay for SpontaneousFission {
 
 impl<const K: usize> InternalDecay for ClusterDecay<K> {
     fn decay(x: &mut Nuclide) -> (f64, Vec<Particle>) {
-        //cluster_decay(x,&Nuclide::assign(K))
-        let c_nuclide = Nuclide::assign(K);
+        //cluster_decay(x,&Nuclide::assign_unchecked(K))
+        let c_nuclide = Nuclide::assign_unchecked(K);
         let q = Self::q_value(x);
         if q.is_nan() {
             return (0f64, vec![]);
@@ -1311,7 +1311,7 @@ impl<const K: usize> InternalDecay for ClusterDecay<K> {
 
     fn decay_result(x: &Nuclide) -> Option<Nuclide> {
         let (mut p, mut n) = x.proton_neutron();
-        let (p2, n2) = Nuclide::assign(K).proton_neutron();
+        let (p2, n2) = Nuclide::assign_unchecked(K).proton_neutron();
         p = p.wrapping_sub(p2);
         n = n.wrapping_sub(n2); // if it wraps around from_nucleons will detect it
         Nuclide::from_nucleons(p, n)
@@ -1338,7 +1338,7 @@ impl<const K: usize> InternalDecay for ClusterDecay<K> {
 
     fn q_value(x: &Nuclide) -> f64 {
         let (mut p, mut n) = x.proton_neutron();
-        let (cp, cn) = Nuclide::assign(K).proton_neutron();
+        let (cp, cn) = Nuclide::assign_unchecked(K).proton_neutron();
 
         if cp >= p || cn >= n {
             return f64::NAN;
@@ -1362,8 +1362,8 @@ impl<const K: usize> InternalDecay for ClusterDecay<K> {
 // Add Ne-24+ Ne-26
 impl<const D: usize, const S: usize> InternalDecay for DoubleCluster<D, S> {
     fn decay(x: &mut Nuclide) -> (f64, Vec<Particle>) {
-        let d_nuclide = Nuclide::assign(D);
-        let s_nuclide = Nuclide::assign(S);
+        let d_nuclide = Nuclide::assign_unchecked(D);
+        let s_nuclide = Nuclide::assign_unchecked(S);
         let q = Self::q_value(x);
 
         if q.is_nan() {
@@ -1398,8 +1398,8 @@ impl<const D: usize, const S: usize> InternalDecay for DoubleCluster<D, S> {
 
     fn decay_result(x: &Nuclide) -> Option<Nuclide> {
         let (mut p, mut n) = x.proton_neutron();
-        let (p2, n2) = Nuclide::assign(D).proton_neutron();
-        let (p3, n3) = Nuclide::assign(S).proton_neutron();
+        let (p2, n2) = Nuclide::assign_unchecked(D).proton_neutron();
+        let (p3, n3) = Nuclide::assign_unchecked(S).proton_neutron();
         p = p.wrapping_sub(p2 + p3);
         n = n.wrapping_sub(n2 + n3); // if it wraps around from_nucleons will detect it
         Nuclide::from_nucleons(p, n)
@@ -1417,8 +1417,8 @@ impl<const D: usize, const S: usize> InternalDecay for DoubleCluster<D, S> {
 
     fn q_value(x: &Nuclide) -> f64 {
         let (mut p, mut n) = x.proton_neutron();
-        let (dp, dn) = Nuclide::assign(D).proton_neutron();
-        let (sp, sn) = Nuclide::assign(S).proton_neutron();
+        let (dp, dn) = Nuclide::assign_unchecked(D).proton_neutron();
+        let (sp, sn) = Nuclide::assign_unchecked(S).proton_neutron();
 
         if (dp + sp) >= p || (dn + sn) >= n {
             return f64::NAN;

@@ -1,5 +1,5 @@
 #[rustfmt::skip]
-pub(crate) const IONIZATION_ENERGIES : [f64;6105] =    [ 
+pub(crate) static IONIZATION_ENERGIES : [f64;6105] =    [ 
  
          1312.050068162f64 ,        2372.323460553f64 ,        5250.518535155f64 ,         520.221645816f64 , 
          7298.163159632f64 ,       11815.054819561f64 ,         899.504113409f64 ,         1757.10964549f64 , 

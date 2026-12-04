@@ -2,8 +2,8 @@
   Molecular mass example as an application for Nuclide
 */
 
-use ::Nuclide::ChemElement;
-use ::Nuclide::Nuclide;
+use nuclide::ChemElement;
+use nuclide::Nuclide;
 
 struct Water {
     oxygen: Nuclide,

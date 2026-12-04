@@ -1,6 +1,6 @@
 [package]
-name = "Nuclide"
-version = "0.2.0"
+name = "nuclide"
+version = "0.3.0"
 edition = "2021"
 authors = ["J.A Sory jasory@rust-cas.org"]
 description = "Database and simple modeling of all known nuclides"

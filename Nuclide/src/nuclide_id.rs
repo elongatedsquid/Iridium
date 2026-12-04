@@ -7,6 +7,7 @@ use crate::nuclidedata::index::SYMBOL;
 use crate::nuclidedata::lang::{Lang, NAME_DE, NAME_EN, NAME_ES, NAME_FR, NAME_PL, NAME_RU};
 
 /// Error returned when parsing a [`NuclideId`] from a string.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NuclideIdError {
     Empty,

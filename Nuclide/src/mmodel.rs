@@ -32,7 +32,7 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
     let ra = rc.powi(2) / r;
     let z2 = (z * (z - 1)) as f64;
     let initial_term = (-z2 + 0.76 * z2.powf(2.0 / 3.0)) / rc;
-    for deformed in 0..2 {
+    for (deformed, y_val) in y.iter_mut().enumerate() {
         let mut ju = 0f64;
 
         if deformed == 1 {
@@ -76,7 +76,7 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
             noc[idx][i as usize] = ju;
 
             if i & 1 == 1 {
-                oei[idx] = (moc as i64 + (ip as i64 * (ip as i64 - 1i64))) as f64;
+                oei[idx] = (moc as i64 + (ip * (ip - 1i64))) as f64;
 
                 dei[idx] = (ip * (ip + 1) + 2) as f64;
             } else if i & 1 == 0 {
@@ -88,7 +88,7 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
 
             dx[idx] = qx[idx] * (2.0 * oei[idx] - dei[idx]);
             if deformed == 1 {
-                qx[idx] = qx[idx] / dei[idx].sqrt();
+                qx[idx] /= dei[idx].sqrt();
             }
 
             if deformed == 1 {
@@ -119,11 +119,11 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
                 let one = onp[idx][1][ip as usize];
                 let zero = onp[idx][0][ip as usize];
 
-                op[idx] = op[idx] + zero;
+                op[idx] += zero;
 
                 os[idx] = os[idx]
                     + one * (1.0 + zero) * ((ip * ip) as f64 / den)
-                    + one * (1.0 - zero) * ((4i64 * ip as i64 - 5i64) as f64 / den);
+                    + one * (1.0 - zero) * ((4i64 * ip - 5i64) as f64 / den);
             }
 
             op[idx] = op[idx] * op[idx];
@@ -144,7 +144,7 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
         } else if deformed == 1 {
             term[8] = qx[0] * qx[1];
         }
-        term[4] = t as f64 * (1.0 - t as f64) / (a as f64 * ra.powi(3)) + term[4];
+        term[4] += t as f64 * (1.0 - t as f64) / (a as f64 * ra.powi(3));
 
         if (n2[0] != nuclei[0] as f64) && (n2[1] != nuclei[1] as f64) {
             term[9] = t as f64 / a as f64;
@@ -169,10 +169,10 @@ pub(crate) fn mass_model(a: usize, z: usize) -> f64 {
         }
 
         for i in term[1..].iter_mut() {
-            *i = *i / ra;
+            *i /= ra;
         }
         for i in 0..10 {
-            y[deformed] += term[i] * COEF[i];
+            *y_val += term[i] * COEF[i];
         }
     } // end loop
 

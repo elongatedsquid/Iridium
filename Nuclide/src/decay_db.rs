@@ -8,6 +8,7 @@ use crate::uncertain::Uncertain;
 const MAGIC: &[u8; 8] = b"NUCDB001";
 
 /// Error returned when decoding a `.nucdb` binary database.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecayDbError {
     DecompressFailed,
@@ -34,6 +35,7 @@ impl fmt::Display for DecayDbError {
 impl std::error::Error for DecayDbError {}
 
 /// Provenance of a nuclide evaluation.
+#[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DataSource {
@@ -59,6 +61,7 @@ impl DataSource {
 }
 
 /// Classification of a discrete nuclear/atomic decay emission.
+#[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum EmissionKind {
@@ -208,7 +211,7 @@ impl<'a> NuclideRecordRef<'a> {
         self.entry.specific_activity_bq_per_g
     }
 
-    pub fn daughters(&self) -> impl Iterator<Item = DecayBranchRef<'a>> + ExactSizeIterator + 'a {
+    pub fn daughters(&self) -> impl ExactSizeIterator<Item = DecayBranchRef<'a>> + 'a {
         let start = self.entry.daughter_start as usize;
         let end = start + self.entry.daughter_len as usize;
         let db = self.db;
@@ -225,7 +228,7 @@ impl<'a> NuclideRecordRef<'a> {
         &self.db.parents[start..end]
     }
 
-    pub fn emissions(&self) -> impl Iterator<Item = EmissionRef<'a>> + ExactSizeIterator + 'a {
+    pub fn emissions(&self) -> impl ExactSizeIterator<Item = EmissionRef<'a>> + 'a {
         let start = self.entry.emission_start as usize;
         let end = start + self.entry.emission_len as usize;
         let db = self.db;
@@ -459,7 +462,7 @@ impl DecayDb {
     }
 
     /// Iterate over all nuclide records sorted by [`NuclideId`].
-    pub fn iter(&self) -> impl Iterator<Item = NuclideRecordRef<'_>> + ExactSizeIterator {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = NuclideRecordRef<'_>> {
         self.nuclides
             .iter()
             .map(move |entry| NuclideRecordRef { db: self, entry })

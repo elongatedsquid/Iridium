@@ -1,5 +1,5 @@
 #[rustfmt::skip]
-pub(crate) const DECAY_CHAIN : [u64;21510] =    [                                                                            // Decay modes
+pub(crate) static DECAY_CHAIN : [u64;21510] =    [                                                                            // Decay modes
  
                      0 ,                    0 ,                    0 ,                    0 ,                    0 ,                    0 , 
                      0 ,                    0 ,                    0 ,                    0 ,                    0 ,                    0 , 

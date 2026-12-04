@@ -1,6 +1,8 @@
 use crate::constant::*;
 use crate::mmodel::mass_model;
+use crate::nuclide_id::NuclideId;
 use crate::nuclidedata::{
+    atomic_mass::ATOMIC_MASS,
     index::{SYMBOL, SYMBOL_INDEX},
     lang::*,
     spinparity::SPIN_PARITY,
@@ -47,27 +49,21 @@ impl<'de> serde::Deserialize<'de> for Nuclide {
 }
 
 impl Nuclide {
-    /// Initializes a new Nuclide from  a string representation.
-    /// Currently the input must be of the form {Symbol}-{Nucleon count}
+    /// Initializes a new ground-state `Nuclide` from common nuclide notations
+    /// (e.g. `"U-235"`, `"U235"`, `"235U"`, `"u-235"`). Returns `None` for
+    /// unknown nuclides or metastable isomers (use [`NuclideId::parse`] for isomers).
     /// ```
-    ///         use ::Nuclide::Nuclide;
+    ///         use nuclide::Nuclide;
     ///          
     ///         let u235 = Nuclide::new("U-235").unwrap();
     ///         assert_eq!(u235.to_string(),"U-235");
     /// ```
     pub fn new(input: &str) -> Option<Nuclide> {
-        let [symbol, nucleons_str]: [&str; 2] =
-            input.split('-').collect::<Vec<&str>>().try_into().ok()?;
-
-        let nucleons = nucleons_str.parse::<usize>().ok()?;
-
-        let z_offset = SYMBOL
-            .iter()
-            .position(|&element_str| element_str == symbol)?;
-        let (start, a_min, a_max) = SYMBOL_INDEX[z_offset];
-        (a_min..=a_max).contains(&nucleons).then_some(Nuclide {
-            idx: start + nucleons - a_min,
-        })
+        let id = NuclideId::parse(input).ok()?;
+        if !id.is_ground_state() {
+            return None;
+        }
+        id.to_ground_nuclide()
     }
 
     /// In : proton, neutron
@@ -94,23 +90,57 @@ impl Nuclide {
         })
     }
 
-    /// Construct a nuclide from the unique index. Avoid direct use as no checks are performed to ensure that it is valid
-    pub fn assign(idx: usize) -> Self {
+    /// Construct a nuclide from a table index (`0..NUCLIDE_COUNT`), returning `None` if out of range.
+    pub const fn assign(idx: usize) -> Option<Self> {
+        if idx < NUCLIDE_COUNT {
+            Some(Self { idx })
+        } else {
+            None
+        }
+    }
+
+    pub(crate) const fn assign_unchecked(idx: usize) -> Self {
         Self { idx }
     }
 
-    /// Transforms a nuclide from the unique index.
-    pub fn change(&mut self, idx: usize) {
-        self.idx = idx;
+    /// Transforms a nuclide to the given table index (`0..NUCLIDE_COUNT`), returning `false` if out of range.
+    pub fn change(&mut self, idx: usize) -> bool {
+        if idx < NUCLIDE_COUNT {
+            self.idx = idx;
+            true
+        } else {
+            false
+        }
     }
 
-    /// Returns the approximate mass and binding energy of a nuclide, theorectical or real, using the DZ-10 mass model.
+    /// Returns the approximate mass (u) and binding energy (MeV) of a nuclide, theoretical or real,
+    /// using the Duflo–Zuker DZ-10 mass model and CODATA 2022 `u c² = 931.49410242 MeV`.
     pub fn create(z: usize, n: usize) -> (f64, f64) {
         let b_e = mass_model(z + n, z);
         (
-            (z as f64 * PROTONMASS + n as f64 * NEUTRONMASS) - (b_e / 931.36808885),
+            (z as f64 * PROTONMASS + n as f64 * NEUTRONMASS) - (b_e / DALTON_MeV),
             b_e,
         )
+    }
+
+    /// Empirical atomic mass excess `Δ = (M - A) · u c²` in keV (AME2020 / CODATA 2022).
+    pub fn mass_excess_kev(&self) -> f64 {
+        let (_, a) = self.isotope();
+        (self.am() - a as f64) * DALTON_MeV * 1_000.0
+    }
+
+    /// Empirical total nuclear binding energy in MeV from neutral atomic masses (AME2020):
+    /// `B(Z, N) = [Z · m(¹H) + N · m_n - M(Z, A)] · u c²`.
+    pub fn empirical_binding_energy(&self) -> f64 {
+        let (z, n) = self.proton_neutron();
+        let h1_mass = ATOMIC_MASS[0];
+        (z as f64 * h1_mass + n as f64 * NEUTRONMASS - self.am()) * DALTON_MeV
+    }
+
+    /// Empirical nuclear binding energy per nucleon `B(Z, N) / A` in MeV.
+    pub fn binding_energy_per_nucleon(&self) -> f64 {
+        let (_, a) = self.isotope();
+        self.empirical_binding_energy() / (a as f64)
     }
 
     /// Returns the underlying unique value. Can be used in conjunction with "assign" and "change" to rapidly create or
@@ -165,7 +195,7 @@ impl Nuclide {
         let delta = SYMBOL_INDEX[proton - 1].2 - SYMBOL_INDEX[proton - 1].1;
         let mut n_vector = vec![];
         for i in 0..delta + 1 {
-            n_vector.push(Nuclide::assign(start + i))
+            n_vector.push(Nuclide::assign_unchecked(start + i))
         }
         n_vector
     }
@@ -188,7 +218,7 @@ impl Nuclide {
     /// Produces an iterator of all nuclides sorted by atomic number, e.g all hydrogen isotopes, all helium isotopes, ...
     pub fn list() -> Vec<Self> {
         (0..NUCLIDE_COUNT)
-            .map(Nuclide::assign)
+            .map(Nuclide::assign_unchecked)
             .collect::<Vec<Self>>()
     }
 
@@ -231,8 +261,14 @@ impl Nuclide {
         db.get(self.id())
     }
 
-    ///Returns the isospin and parity in the form of a i8 pair, one of which is negatively signed for - parity
-    pub fn spin_parity(&self) -> (i8, i8) {
-        SPIN_PARITY[self.idx]
+    /// Returns the spin and parity as an `(i8, i8)` pair (negatively signed for `-` parity),
+    /// or `None` if unknown.
+    pub fn spin_parity(&self) -> Option<(i8, i8)> {
+        let sp = SPIN_PARITY[self.idx];
+        if sp == (127, 127) {
+            None
+        } else {
+            Some(sp)
+        }
     }
 }

@@ -13,8 +13,8 @@ pub trait ChemElement: Clone {
     fn ionization_energies(&self, level: usize) -> Option<f64>;
     /// Returns Oganov-Tantardini values, the current best evaluation
     fn electronegativity(&self) -> f64;
-    /// Mullikan electronegativity
-    fn mullikan_en(&self) -> f64;
+    /// Mulliken electronegativity, or `None` when first ionization energy is unavailable (Z > 110)
+    fn mullikan_en(&self) -> Option<f64>;
     /// Allen electronegativity
     fn allen_en(&self) -> f64;
     /// Pauling electronegativity

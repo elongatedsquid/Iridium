@@ -16,13 +16,12 @@
 
   - Data on macroscopic properties, like melting point or abundance, are beyond the scope of this library which intends to model individual atoms.
   - Error bounds. Introduce levels of complexity that are beyond the intention of the library. For accurate proper modeling look for more
-   specialized libraries.
+    specialized libraries.
   - Data on discovery and other metainformation. Not considered useful in application.
 
 
 
 */
-#![allow(non_snake_case)]
 
 pub(crate) mod constant;
 pub mod decay;

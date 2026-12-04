@@ -1,5 +1,5 @@
-use ::Nuclide::decay::{AlphaEmission, ElectronEmission, TotalDecay};
-use ::Nuclide::{Isotope, Nuclide};
+use nuclide::decay::{AlphaEmission, ElectronEmission, TotalDecay};
+use nuclide::{ChemElement, Isotope, Nuclide};
 
 /*
  Tests to perform 3
@@ -46,7 +46,7 @@ fn decay_test() {
 #[test] // Verifies that proton-neutron and from_nucleons are correct inverses
 fn initialization_test() {
     for i in 0..3585 {
-        let nuclide = Nuclide::assign(i);
+        let nuclide = Nuclide::assign(i).expect("valid index");
         let (z, n) = nuclide.proton_neutron();
         let testnuclide = Nuclide::from_nucleons(z, n).unwrap();
         assert_eq!(nuclide.nuclide_index(), testnuclide.nuclide_index());
@@ -127,4 +127,34 @@ fn no_ghost_nuclide() {
         let mut radio_isotope = *atom;
         radio_isotope.decay::<TotalDecay>(f64::MAX); // sufficient to decay any nuclide to a stable state
     }
+}
+
+#[test]
+fn unified_parsing_checked_assign_and_empirical_energies() {
+    let u235 = Nuclide::new("U-235").unwrap();
+    assert_eq!(Nuclide::new("235U"), Some(u235));
+    assert_eq!(Nuclide::new("U235"), Some(u235));
+    assert_eq!(Nuclide::new("u-235"), Some(u235));
+    assert_eq!(Nuclide::new("Ba-137m"), None);
+
+    assert!(Nuclide::assign(3585).is_none());
+    let mut n = u235;
+    assert!(!n.change(3585));
+    assert_eq!(n, u235);
+
+    // Z > 110 mullikan_en must not panic
+    let og = Nuclide::new("Og-294").unwrap();
+    assert_eq!(og.mullikan_en(), None);
+
+    // AME2020 empirical binding energies:
+    // He-4: B = 28.29566 MeV (7.0739 MeV/nucleon)
+    let he4 = Nuclide::new("He-4").unwrap();
+    assert!((he4.empirical_binding_energy() - 28.29566).abs() < 1e-3);
+    assert!((he4.binding_energy_per_nucleon() - 7.0739).abs() < 1e-3);
+
+    // Fe-56: B = 492.2595 MeV (8.79035 MeV/nucleon), mass excess ≈ -60607 keV
+    let fe56 = Nuclide::new("Fe-56").unwrap();
+    assert!((fe56.empirical_binding_energy() - 492.26).abs() < 0.05);
+    assert!((fe56.binding_energy_per_nucleon() - 8.7903).abs() < 1e-3);
+    assert!((fe56.mass_excess_kev() - (-60607.0)).abs() < 10.0);
 }

@@ -103,7 +103,7 @@ impl ChemElement for NuclideFraction {
         self.first().electronegativity()
     }
 
-    fn mullikan_en(&self) -> f64 {
+    fn mullikan_en(&self) -> Option<f64> {
         self.first().mullikan_en()
     }
 
@@ -135,7 +135,7 @@ impl ChemElement for NuclideFraction {
 /// Enum for general chemical  element properties
 ///
 /// ```
-///   use ::Nuclide::{Element,ChemElement};
+///   use nuclide::{Element, ChemElement};
 ///    let lithium = Element::Li;
 ///    let am = lithium.am();
 ///    let ionization_lvl2 = lithium.ionization_energies(2).unwrap();
@@ -640,7 +640,7 @@ impl Element {
     pub fn isotopes(&self) -> Vec<Nuclide> {
         let (start, a_min, a_max) = SYMBOL_INDEX[*self as usize - 1];
         (0..=(a_max - a_min))
-            .map(|offset| Nuclide::assign(start + offset))
+            .map(|offset| Nuclide::assign_unchecked(start + offset))
             .collect()
     }
 
@@ -737,9 +737,9 @@ impl ChemElement for Element {
         THERMOCHEMICAL_ELECTRO_NEGATIVE[*self as usize - 1]
     }
 
-    fn mullikan_en(&self) -> f64 {
-        (self.ionization_energies(1).unwrap() + ELECTRON_AFFINITY[*self as usize - 1]) * 1.97E-3
-            + 0.19
+    fn mullikan_en(&self) -> Option<f64> {
+        let ie1 = self.ionization_energies(1)?;
+        Some((ie1 + ELECTRON_AFFINITY[*self as usize - 1]) * 1.97E-3 + 0.19)
     }
 
     fn allen_en(&self) -> f64 {
