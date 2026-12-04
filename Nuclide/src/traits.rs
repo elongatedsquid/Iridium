@@ -1,5 +1,6 @@
 use crate::decay::decayimpl::DecayMode;
 use crate::particle::Particle;
+use crate::rng::DecayRng;
 
 /// General chemical element properties
 pub trait ChemElement: Clone {
@@ -81,8 +82,18 @@ pub trait Isotope: ChemElement {
     /// Checks if nuclide probably decay in the selected time.
     fn decay_time<T: DecayMode>(&self, time: f64) -> bool;
 
+    /// Deterministic variant of [`Self::decay_time`] using a caller-supplied [`DecayRng`].
+    fn decay_time_with_rng<T: DecayMode>(&self, time: f64, rng: &mut DecayRng) -> bool;
+
     /// Continously performs decay throughout the time selected, collecting all particles into a vector with decay energies.
     fn decay<T: DecayMode>(&mut self, time: f64) -> (f64, Vec<Particle>);
+
+    /// Deterministic variant of [`Self::decay`] using a caller-supplied [`DecayRng`].
+    fn decay_with_rng<T: DecayMode>(
+        &mut self,
+        time: f64,
+        rng: &mut DecayRng,
+    ) -> (f64, Vec<Particle>);
 
     /// Q-value (total energy) of a nuclear decay, regardless of whether it is observed
     /// # NAN

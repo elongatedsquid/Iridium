@@ -45,5 +45,6 @@ pub use crate::nstruct::Nuclide;
 pub use crate::nuclide_id::{NuclideId, NuclideIdError};
 pub use crate::nuclidedata::lang::Lang;
 pub use crate::particle::{AntiBaryon, AntiLepton, Baryon, Lepton, Particle};
+pub use crate::rng::DecayRng;
 pub use crate::traits::{ChemElement, Isotope};
 pub use crate::uncertain::Uncertain;

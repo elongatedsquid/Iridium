@@ -16,6 +16,10 @@ use crate::{Nuclide, Particle};
    Out: Randomly selected decay, and idx point for the decay coefficient
 */
 pub(crate) fn decay_mode_idx(input: &Nuclide) -> (u8, u8) {
+    decay_mode_idx_with_rng(input, &mut rand)
+}
+
+pub(crate) fn decay_mode_idx_with_rng(input: &Nuclide, rng: &mut impl FnMut() -> u64) -> (u8, u8) {
     let mut x = 255;
     let mut ridx = 0u8;
     let idx = input.nuclide_index() * 6;
@@ -24,7 +28,7 @@ pub(crate) fn decay_mode_idx(input: &Nuclide) -> (u8, u8) {
     let trei = DECAY_CHAIN[idx + 2] + doua;
     let patru = DECAY_CHAIN[idx + 3] + trei;
     let cinci = DECAY_CHAIN[idx + 4] + patru;
-    let alea = rand();
+    let alea = rng();
     let decay_vector = DECAY_CHAIN[input.nuclide_index() * 6 + 5].to_be_bytes();
 
     if alea > 0 && alea < unu {

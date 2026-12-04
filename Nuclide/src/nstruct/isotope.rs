@@ -6,12 +6,11 @@ use crate::decay::DecayMode;
 use crate::mmodel::mass_model;
 use crate::nuclidedata::decay_chain::DECAY_CHAIN;
 use crate::nuclidedata::half_life::HALF_LIFE;
-use crate::rng::rand;
+use crate::rng::{rand, DecayRng};
 use crate::Particle;
 
 use crate::decay::decayimpl::decayindex;
-use crate::decay::dhelper::decay_mode_idx;
-use crate::decay::dhelper::decay_select;
+use crate::decay::dhelper::{decay_mode_idx_with_rng, decay_select};
 use crate::decay::is_mode_recorded;
 
 impl Isotope for Nuclide {
@@ -66,6 +65,12 @@ impl Isotope for Nuclide {
         let prob = ((1.0 - (-self.decay_constant::<T>() * time).exp()) * FLOAT_64) as u64;
 
         prob > rand()
+    }
+
+    fn decay_time_with_rng<T: DecayMode>(&self, time: f64, rng: &mut DecayRng) -> bool {
+        let prob = ((1.0 - (-self.decay_constant::<T>() * time).exp()) * FLOAT_64) as u64;
+
+        prob > rng.next_u64()
     }
 
     /// Returns the probable decay modes  as a string
@@ -205,14 +210,32 @@ impl Isotope for Nuclide {
         assert_eq!(uranium.to_string(), "Pb-206");
        ```
     */
-    fn decay<T: DecayMode>(&mut self, mut time: f64) -> (f64, Vec<Particle>) {
+    fn decay<T: DecayMode>(&mut self, time: f64) -> (f64, Vec<Particle>) {
+        self.decay_inner::<T>(time, &mut rand)
+    }
+
+    fn decay_with_rng<T: DecayMode>(
+        &mut self,
+        time: f64,
+        rng: &mut DecayRng,
+    ) -> (f64, Vec<Particle>) {
+        self.decay_inner::<T>(time, &mut || rng.next_u64())
+    }
+}
+
+impl Nuclide {
+    fn decay_inner<T: DecayMode>(
+        &mut self,
+        mut time: f64,
+        rng: &mut impl FnMut() -> u64,
+    ) -> (f64, Vec<Particle>) {
         let mut total_energy = 0f64;
         let mut particlevec = vec![];
 
         if T::decay_index() == 254u8 {
             loop {
                 // Obtain index of decay branch
-                let (b, b_idx) = decay_mode_idx(self);
+                let (b, b_idx) = decay_mode_idx_with_rng(self, rng);
 
                 let idx = self.nuclide_index() * 6usize + b_idx as usize;
 

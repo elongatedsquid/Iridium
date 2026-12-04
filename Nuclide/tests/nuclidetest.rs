@@ -1,5 +1,5 @@
 use nuclide::decay::{AlphaEmission, ElectronEmission, TotalDecay};
-use nuclide::{ChemElement, Isotope, Nuclide};
+use nuclide::{ChemElement, DecayRng, Isotope, Nuclide};
 
 /*
  Tests to perform 3
@@ -157,4 +157,30 @@ fn unified_parsing_checked_assign_and_empirical_energies() {
     assert!((fe56.empirical_binding_energy() - 492.26).abs() < 0.05);
     assert!((fe56.binding_energy_per_nucleon() - 8.7903).abs() < 1e-3);
     assert!((fe56.mass_excess_kev() - (-60607.0)).abs() < 10.0);
+}
+
+#[test]
+fn deterministic_decay_with_seedable_rng() {
+    let mut a = Nuclide::new("U-238").unwrap();
+    let mut b = Nuclide::new("U-238").unwrap();
+    let mut rng_a = DecayRng::from_seed(42);
+    let mut rng_b = DecayRng::from_seed(42);
+
+    let (e_a, p_a) = a.decay_with_rng::<TotalDecay>(5e20, &mut rng_a);
+    let (e_b, p_b) = b.decay_with_rng::<TotalDecay>(5e20, &mut rng_b);
+
+    assert_eq!(a, b);
+    assert_eq!(a.to_string(), "Pb-206");
+    assert_eq!(e_a, e_b);
+    assert_eq!(p_a, p_b);
+
+    let mut r1 = DecayRng::from_seed(12345);
+    let mut r2 = DecayRng::from_seed(12345);
+    let u235 = Nuclide::new("U-235").unwrap();
+    for _ in 0..32 {
+        assert_eq!(
+            u235.decay_time_with_rng::<TotalDecay>(1e16, &mut r1),
+            u235.decay_time_with_rng::<TotalDecay>(1e16, &mut r2),
+        );
+    }
 }
