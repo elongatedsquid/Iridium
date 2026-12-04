@@ -34,12 +34,6 @@ impl NuclideFraction {
             return None;
         }
 
-        // Ensure sum of fractions is very close to 1.0
-        //let fraction_sum: f64 = nucleon_fractions.iter().map(|tup| tup.1).sum();
-        //if dbg!((fraction_sum - 1.0).abs()) > 1e-2 {
-        //    return None;
-        //}
-
         nucleon_fractions
             .iter()
             .map(|&(nucleons, abundance)| {

@@ -1,8 +1,3 @@
-/*
-
-
-*/
-
 /// Languages
 ///
 /// English Spanish,French, Russian, German, and Polish are supported

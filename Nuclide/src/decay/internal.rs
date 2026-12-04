@@ -86,8 +86,6 @@ pub trait InternalDecay {
     fn decay_index() -> u8;
 
     fn decay_result(x: &Nuclide) -> Option<Nuclide>;
-    // Return nan if the separation energy is not possible, negative if it
-    // fn separation_energy -> f64
 
     // The total energy released by the reaction, negative for
     fn q_value(x: &Nuclide) -> f64;
@@ -163,15 +161,6 @@ impl<const K: usize> InternalDecay for ProtonEmission<K> {
             }
         }
     }
-
-    /*
-    fn sep_energy(x: &Nuclide) -> f64{
-      match Self::decay_result(x){
-       Some(z) =>,
-       None => f64::NAN,
-      }
-    }
-    */
 }
 
 impl<const K: usize> InternalDecay for NeutronEmission<K> {

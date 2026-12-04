@@ -4,7 +4,6 @@ use crate::nuclidedata::elemental::*;
 use crate::nuclidedata::ionization::IONIZATION_ENERGIES;
 use crate::traits::ChemElement;
 
-//use crate::constant::*;
 use crate::nuclidedata::index::SYMBOL_INDEX;
 
 impl ChemElement for Nuclide {

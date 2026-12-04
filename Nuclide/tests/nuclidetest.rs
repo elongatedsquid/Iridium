@@ -27,32 +27,6 @@ const ISOTOPE_COUNT: [u8; 118] = [
     22, 20, 20, 20, 19, 17, 16, 16, 16, 16, 19, 18, 18, 18, 15, 13, 13, 8, 6, 6, 4, 3,
 ];
 
-const _ISOTONE_COUNT: [u8; 179] = [
-    3, 5, 6, 8, 9, 10, 11, 11, 13, 13, 14, 15, 16, 16, 17, 18, 19, 19, 19, 19, 21, 20, 20, 20, 21,
-    21, 22, 23, 23, 23, 23, 23, 22, 21, 21, 22, 22, 22, 23, 24, 25, 25, 24, 24, 24, 24, 25, 25, 25,
-    25, 25, 25, 25, 26, 27, 26, 26, 26, 25, 25, 24, 25, 25, 25, 26, 27, 28, 27, 27, 28, 28, 27, 28,
-    28, 29, 29, 29, 28, 28, 29, 28, 29, 29, 30, 30, 31, 31, 31, 30, 30, 31, 30, 29, 29, 28, 28, 29,
-    28, 27, 26, 26, 26, 26, 25, 24, 23, 24, 24, 23, 22, 22, 21, 20, 20, 19, 19, 19, 19, 19, 18, 19,
-    19, 18, 19, 18, 17, 18, 19, 19, 18, 18, 17, 16, 16, 16, 17, 18, 17, 16, 16, 17, 18, 17, 18, 17,
-    16, 16, 15, 15, 15, 15, 14, 14, 15, 15, 16, 17, 17, 15, 13, 11, 11, 10, 9, 9, 9, 8, 8, 7, 7, 8,
-    8, 8, 8, 8, 8, 7, 6, 1,
-];
-
-const _ISOBAR_COUNT: [u8; 295] = [
-    1, 2, 3, 3, 4, 5, 5, 5, 5, 6, 6, 6, 7, 6, 7, 7, 7, 7, 8, 8, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10,
-    11, 10, 11, 11, 11, 11, 12, 12, 13, 12, 13, 12, 13, 12, 13, 12, 13, 13, 13, 12, 12, 13, 12, 13,
-    12, 13, 13, 14, 14, 14, 14, 13, 14, 13, 14, 13, 14, 13, 13, 13, 13, 13, 14, 13, 14, 14, 14, 14,
-    14, 14, 15, 15, 15, 15, 15, 15, 14, 15, 14, 15, 14, 15, 14, 15, 15, 15, 15, 15, 16, 16, 16, 16,
-    15, 16, 16, 17, 16, 17, 16, 16, 17, 16, 17, 17, 16, 17, 17, 16, 17, 16, 17, 17, 16, 17, 17, 17,
-    17, 18, 17, 18, 18, 17, 18, 17, 18, 17, 17, 17, 17, 18, 17, 18, 17, 18, 18, 17, 17, 17, 17, 18,
-    17, 17, 17, 17, 17, 17, 18, 17, 18, 17, 18, 17, 18, 17, 18, 17, 17, 18, 17, 18, 17, 17, 16, 16,
-    15, 16, 15, 16, 15, 15, 14, 14, 13, 14, 14, 14, 14, 14, 13, 13, 13, 13, 14, 14, 13, 13, 14, 13,
-    13, 12, 13, 13, 13, 12, 13, 12, 12, 13, 12, 12, 12, 12, 12, 12, 13, 13, 12, 12, 12, 12, 12, 12,
-    13, 13, 12, 12, 12, 11, 11, 10, 11, 10, 11, 10, 10, 9, 10, 9, 10, 9, 10, 9, 9, 9, 9, 9, 9, 10,
-    10, 10, 11, 11, 8, 8, 8, 8, 7, 8, 7, 8, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 5, 6, 6, 5, 5, 6, 6, 7,
-    6, 6, 5, 5, 4, 5, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 1,
-];
-
 #[test]
 fn decay_test() {
     let uranium = Nuclide::new("U-235").unwrap();
@@ -105,18 +79,8 @@ fn isotope_test() {
         let isocount = p.isotope_list().len();
         assert_eq!(isocount as u8, ISOTOPE_COUNT[i - 1])
     }
-    /*
-    for i in 1..178{
-
-      let p = Nuclide::from_nucleons((i as f64/1.5).ceil() as usize,i).unwrap();
-     // println!("{}",p.identity());
-      let isocount = p.isotone_list().len();
-      assert_eq!(isocount as u8,ISOTONE_COUNT[i-1])
-    }
-    */
 }
 
-//#[ignore]
 #[test]
 fn mirror() {
     // Construct all mirrorable nuclides and show that the function correctly swaps the nucleons.
@@ -142,33 +106,6 @@ fn mirror() {
 
     assert_eq!(mirrors.len(), 514); // Currently believed by the author to be 514 mirror nuclide pairs
 }
-
-/* Checks that the mass model meets the error bounds, binding energy is currently computed using the mass model
-so mass_defect as EV is used instead. Note that this means that the binding energy error is not a comparison against
-empirical values. The mass error however is, and one can see that the current model has -+ 0.2968 amu maximum error.
-
-*/
-// #[test]
-// fn mass_model() {
-//     const MASS_ERROR: f64 = 0.29677;
-//     const BE_ERROR: f64 = 235.01;
-//
-//     let nuclides = Nuclide::list(); // List of all nuclides
-//
-//     for atom in nuclides.iter() {
-//         let (proton, neutron) = atom.proton_neutron();
-//         let (mass, be) = Nuclide::create(proton, neutron);
-//
-//         let masshi = atom.am() + MASS_ERROR;
-//         let masslo = atom.am() - MASS_ERROR;
-//
-//         let be_hi = atom.mass_deficit_ev() + BE_ERROR;
-//         let be_lo = atom.mass_deficit_ev() - BE_ERROR;
-//
-//         assert!(mass < masshi && mass > masslo);
-//         assert!(be < be_hi && be > be_lo);
-//     }
-// }
 
 /*
    Checks that all potential daughter nuclides are documented and exist within the nuclide dataset
