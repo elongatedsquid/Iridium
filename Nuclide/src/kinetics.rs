@@ -18,9 +18,12 @@
 //!   stable daughters ($\lambda = 0$), and extreme stiffness ratios (e.g. Th-232 / Po-212).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::fmt;
+use std::str::FromStr;
 
 use crate::decay_db::{DecayDb, DecayModeKind};
 use crate::nuclide_id::NuclideId;
+use crate::uncertain::Uncertain;
 
 /// Exact SI / CODATA 2022 Avogadro constant $N_A$ in $\text{mol}^{-1}$.
 pub const AVOGADRO: f64 = crate::constant::AVOGADRO;
@@ -58,6 +61,46 @@ pub enum ActivityUnit {
 }
 
 impl ActivityUnit {
+    /// All activity units in standard display order.
+    pub const ALL: &'static [Self] = &[
+        Self::Bq,
+        Self::KBq,
+        Self::MBq,
+        Self::GBq,
+        Self::TBq,
+        Self::Ci,
+        Self::MCi,
+        Self::UCi,
+        Self::NCi,
+        Self::PCi,
+        Self::Dpm,
+    ];
+
+    /// SI Becquerel-family units in ascending order.
+    pub const SI_UNITS: &'static [Self] =
+        &[Self::Bq, Self::KBq, Self::MBq, Self::GBq, Self::TBq];
+
+    /// Curie-family units in descending order.
+    pub const CURIE_UNITS: &'static [Self] =
+        &[Self::Ci, Self::MCi, Self::UCi, Self::NCi, Self::PCi];
+
+    /// Short ASCII unit symbol (e.g. `"Bq"`, `"kBq"`, `"uCi"`, `"dpm"`).
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Bq => "Bq",
+            Self::KBq => "kBq",
+            Self::MBq => "MBq",
+            Self::GBq => "GBq",
+            Self::TBq => "TBq",
+            Self::Ci => "Ci",
+            Self::MCi => "mCi",
+            Self::UCi => "uCi",
+            Self::NCi => "nCi",
+            Self::PCi => "pCi",
+            Self::Dpm => "dpm",
+        }
+    }
+
     /// Number of Becquerels in 1 unit of `self`.
     pub const fn bq_factor(self) -> f64 {
         match self {
@@ -84,6 +127,65 @@ impl ActivityUnit {
     pub fn from_bq(self, bq: f64) -> f64 {
         bq / self.bq_factor()
     }
+
+    /// Pick the largest SI unit (`Bq`..=`TBq`) with `|activity_bq| >= unit.bq_factor()`.
+    ///
+    /// Returns [`ActivityUnit::Bq`] for zero, non-finite, or sub-Becquerel values.
+    pub fn best_si(activity_bq: f64) -> Self {
+        if !activity_bq.is_finite() || activity_bq == 0.0 {
+            return Self::Bq;
+        }
+        let abs_a = activity_bq.abs();
+        for &unit in Self::SI_UNITS.iter().rev() {
+            if abs_a >= unit.bq_factor() {
+                return unit;
+            }
+        }
+        Self::Bq
+    }
+
+    /// Auto-scale a Becquerel value into `(scaled_value, unit)` using [`Self::best_si`].
+    pub fn scale_si(activity_bq: f64) -> (f64, Self) {
+        let unit = Self::best_si(activity_bq);
+        (unit.from_bq(activity_bq), unit)
+    }
+
+    /// Auto-scale an uncertain Becquerel activity into `(scaled_activity, unit)` using [`Self::best_si`].
+    pub fn scale_si_uncertain(activity_bq: Uncertain<f64>) -> (Uncertain<f64>, Self) {
+        let unit = Self::best_si(activity_bq.value);
+        let scaled = Uncertain {
+            value: unit.from_bq(activity_bq.value),
+            uncertainty: activity_bq.uncertainty.map(|u| unit.from_bq(u)),
+        };
+        (scaled, unit)
+    }
+}
+
+impl fmt::Display for ActivityUnit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.symbol())
+    }
+}
+
+impl FromStr for ActivityUnit {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim() {
+            "Bq" | "bq" => Ok(Self::Bq),
+            "kBq" | "KBq" | "kbq" => Ok(Self::KBq),
+            "MBq" | "mbq" => Ok(Self::MBq),
+            "GBq" | "gbq" => Ok(Self::GBq),
+            "TBq" | "tbq" => Ok(Self::TBq),
+            "Ci" | "ci" => Ok(Self::Ci),
+            "mCi" | "mci" => Ok(Self::MCi),
+            "uCi" | "µCi" | "μCi" | "uci" => Ok(Self::UCi),
+            "nCi" | "nci" => Ok(Self::NCi),
+            "pCi" | "pci" => Ok(Self::PCi),
+            "dpm" | "DPM" | "Dpm" => Ok(Self::Dpm),
+            other => Err(format!("unknown activity unit: {other:?}")),
+        }
+    }
 }
 
 /// Decay constant $\lambda = \ln 2 / T_{1/2}$ in $\text{s}^{-1}$.
@@ -97,6 +199,73 @@ pub fn decay_constant(half_life_s: f64) -> f64 {
         return 0.0;
     }
     std::f64::consts::LN_2 / half_life_s
+}
+
+/// Single-nuclide radioactive decay factor $2^{-t / T_{1/2}}$.
+///
+/// Returns `1.0` for stable ($T_{1/2} = \infty$) or non-positive/non-finite half-lives.
+pub fn decay_factor(half_life_s: f64, elapsed_s: f64) -> f64 {
+    if half_life_s <= 0.0 || !half_life_s.is_finite() {
+        return 1.0;
+    }
+    (-elapsed_s / half_life_s).exp2()
+}
+
+/// Single-nuclide decay-corrected activity $A(t) = A_0 \, 2^{-t / T_{1/2}}$ in Bq.
+pub fn decay_activity(a0_bq: f64, half_life_s: f64, elapsed_s: f64) -> f64 {
+    a0_bq * decay_factor(half_life_s, elapsed_s)
+}
+
+/// Single-nuclide decay-corrected activity propagating uncertainty on `a0_bq` linearly.
+pub fn decay_activity_uncertain(
+    a0_bq: Uncertain<f64>,
+    half_life_s: f64,
+    elapsed_s: f64,
+) -> Uncertain<f64> {
+    let f = decay_factor(half_life_s, elapsed_s);
+    Uncertain {
+        value: a0_bq.value * f,
+        uncertainty: a0_bq.uncertainty.map(|u| u * f),
+    }
+}
+
+/// Total disintegrations during `duration_s` for a single nuclide starting at `a_start_bq`:
+/// $$N = A_{\text{start}} \frac{T_{1/2}}{\ln 2} \left(1 - 2^{-\Delta t / T_{1/2}}\right).$$
+///
+/// Returns `0.0` for `duration_s <= 0.0`, and `a_start_bq * duration_s` for stable or
+/// non-positive/non-finite `half_life_s`.
+pub fn integrated_decays(a_start_bq: f64, half_life_s: f64, duration_s: f64) -> f64 {
+    if duration_s <= 0.0 {
+        return 0.0;
+    }
+    if half_life_s <= 0.0 || !half_life_s.is_finite() {
+        return a_start_bq * duration_s;
+    }
+    let factor = (half_life_s / std::f64::consts::LN_2) * (1.0 - (-duration_s / half_life_s).exp2());
+    a_start_bq * factor
+}
+
+/// Total disintegrations during `duration_s`, propagating uncertainty on `a_start_bq` linearly.
+pub fn integrated_decays_uncertain(
+    a_start_bq: Uncertain<f64>,
+    half_life_s: f64,
+    duration_s: f64,
+) -> Uncertain<f64> {
+    if duration_s <= 0.0 {
+        return Uncertain {
+            value: 0.0,
+            uncertainty: a_start_bq.uncertainty.map(|_| 0.0),
+        };
+    }
+    let factor = if half_life_s <= 0.0 || !half_life_s.is_finite() {
+        duration_s
+    } else {
+        (half_life_s / std::f64::consts::LN_2) * (1.0 - (-duration_s / half_life_s).exp2())
+    };
+    Uncertain {
+        value: a_start_bq.value * factor,
+        uncertainty: a_start_bq.uncertainty.map(|u| u * factor),
+    }
 }
 
 /// Instantaneous activity $A = \lambda N$ in Bq.
@@ -711,5 +880,52 @@ mod tests {
             "stiff Th-232 chain atom conservation failed: {}",
             th_res.inventory.total_atoms()
         );
+    }
+
+    #[test]
+    fn activity_unit_display_parse_and_scaling() {
+        assert_eq!(ActivityUnit::ALL.len(), 11);
+        for &u in ActivityUnit::ALL {
+            let s = u.to_string();
+            assert_eq!(s, u.symbol());
+            assert_eq!(s.parse::<ActivityUnit>().unwrap(), u);
+        }
+        assert_eq!(ActivityUnit::UCi.to_string(), "uCi");
+        assert_eq!("µCi".parse::<ActivityUnit>().unwrap(), ActivityUnit::UCi);
+        assert_eq!("μCi".parse::<ActivityUnit>().unwrap(), ActivityUnit::UCi);
+        assert_eq!("dpm".parse::<ActivityUnit>().unwrap(), ActivityUnit::Dpm);
+        assert!("bogus".parse::<ActivityUnit>().is_err());
+
+        assert_eq!(ActivityUnit::scale_si(0.0), (0.0, ActivityUnit::Bq));
+        assert_eq!(ActivityUnit::scale_si(0.5), (0.5, ActivityUnit::Bq));
+        assert_eq!(ActivityUnit::scale_si(2_500.0), (2.5, ActivityUnit::KBq));
+        assert_eq!(ActivityUnit::scale_si(3.0e6), (3.0, ActivityUnit::MBq));
+        assert_eq!(ActivityUnit::scale_si(4.0e12), (4.0, ActivityUnit::TBq));
+
+        let (scaled, unit) = ActivityUnit::scale_si_uncertain(Uncertain::new(2_000.0, 100.0));
+        assert_eq!(unit, ActivityUnit::KBq);
+        assert!((scaled.value - 2.0).abs() < 1e-12);
+        assert!((scaled.uncertainty.unwrap() - 0.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn single_nuclide_decay_and_integrated_decays() {
+        let a = decay_activity_uncertain(Uncertain::new(1000.0, 50.0), 100.0, 100.0);
+        assert!((a.value - 500.0).abs() < 1e-12);
+        assert!((a.uncertainty.unwrap() - 25.0).abs() < 1e-12);
+
+        // Non-positive or infinite half-life => no decay
+        assert_eq!(decay_activity(1000.0, 0.0, 100.0), 1000.0);
+        assert_eq!(decay_activity(1000.0, f64::INFINITY, 100.0), 1000.0);
+
+        // One half-life of decays: N = A0 * (T / ln2) * 0.5
+        let n = integrated_decays_uncertain(Uncertain::new(1000.0, 10.0), 100.0, 100.0);
+        let expected = 1000.0 * (100.0 / std::f64::consts::LN_2) * 0.5;
+        assert!((n.value - expected).abs() < 1e-9);
+        assert!((n.uncertainty.unwrap() - expected * 0.01).abs() < 1e-9);
+
+        assert_eq!(integrated_decays(1000.0, 100.0, 0.0), 0.0);
+        assert_eq!(integrated_decays(1000.0, -1.0, 5.0), 5000.0);
+        assert_eq!(integrated_decays(1000.0, f64::INFINITY, 5.0), 5000.0);
     }
 }

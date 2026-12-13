@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str::FromStr;
 #[cfg(feature = "emissions")]
 use std::sync::OnceLock;
 
@@ -58,6 +59,22 @@ impl DataSource {
             other => Self::Other(other),
         }
     }
+
+    /// Short canonical label for display (`"DDEP"`, `"ENSDF"`, `"NUBASE"`, `"Other"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ddep => "DDEP",
+            Self::Ensdf => "ENSDF",
+            Self::Nubase => "NUBASE",
+            Self::Other(_) => "Other",
+        }
+    }
+}
+
+impl fmt::Display for DataSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Classification of a discrete nuclear/atomic decay emission.
@@ -77,6 +94,9 @@ pub enum EmissionKind {
 }
 
 impl EmissionKind {
+    /// All electromagnetic (photon) emission kinds: gamma, X-ray, and annihilation.
+    pub const PHOTONS: &'static [Self] = &[Self::Gamma, Self::XRay, Self::Annihilation];
+
     const fn from_u8(v: u8) -> Self {
         match v {
             0 => Self::Gamma,
@@ -89,6 +109,82 @@ impl EmissionKind {
             7 => Self::Auger,
             other => Self::Other(other),
         }
+    }
+
+    /// True for electromagnetic (photon) emissions (`Gamma`, `XRay`, `Annihilation`).
+    pub const fn is_photon(self) -> bool {
+        matches!(self, Self::Gamma | Self::XRay | Self::Annihilation)
+    }
+
+    /// True for charged-particle emissions (`Alpha`, `BetaMinus`, `BetaPlus`, `ConversionElectron`, `Auger`).
+    pub const fn is_charged_particle(self) -> bool {
+        matches!(
+            self,
+            Self::Alpha
+                | Self::BetaMinus
+                | Self::BetaPlus
+                | Self::ConversionElectron
+                | Self::Auger
+        )
+    }
+
+    /// Short physics symbol for UI/tables (e.g. `"γ"`, `"X"`, `"α"`, `"β⁻"`, `"β⁺"`, `"CE"`).
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Gamma => "γ",
+            Self::XRay => "X",
+            Self::Alpha => "α",
+            Self::BetaMinus => "β⁻",
+            Self::BetaPlus => "β⁺",
+            Self::Annihilation => "Annihilation",
+            Self::ConversionElectron => "CE",
+            Self::Auger => "Auger",
+            Self::Other(_) => "Other",
+        }
+    }
+
+    /// Canonical ASCII label for serialization and text output (e.g. `"gamma"`, `"x-ray"`, `"annih."`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gamma => "gamma",
+            Self::XRay => "x-ray",
+            Self::Alpha => "alpha",
+            Self::BetaMinus => "beta-",
+            Self::BetaPlus => "beta+",
+            Self::Annihilation => "annih.",
+            Self::ConversionElectron => "ce",
+            Self::Auger => "auger",
+            Self::Other(_) => "other",
+        }
+    }
+
+    /// Parse common spectroscopy/ENSDF/N42 emission type strings case-insensitively.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "gamma" | "g" | "γ" => Some(Self::Gamma),
+            "x-ray" | "xray" | "x" => Some(Self::XRay),
+            "alpha" | "a" | "α" => Some(Self::Alpha),
+            "beta-" | "beta minus" | "b-" | "β-" | "negatron" => Some(Self::BetaMinus),
+            "beta+" | "beta plus" | "b+" | "β+" | "positron" => Some(Self::BetaPlus),
+            "annih." | "annih" | "annihilation" => Some(Self::Annihilation),
+            "ce" | "conversion electron" => Some(Self::ConversionElectron),
+            "auger" | "auger electron" => Some(Self::Auger),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for EmissionKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for EmissionKind {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s).ok_or_else(|| format!("unknown emission kind: {s:?}"))
     }
 }
 
@@ -152,6 +248,35 @@ impl DecayModeKind {
             }
             _ => Self::Other,
         }
+    }
+
+    /// Short physics symbol for UI/tables (e.g. `"α"`, `"β⁻"`, `"EC"`, `"IT"`, `"SF"`).
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Alpha => "α",
+            Self::BetaMinus => "β⁻",
+            Self::BetaPlus => "β⁺",
+            Self::ElectronCapture => "EC",
+            Self::BetaPlusOrEc => "EC+β⁺",
+            Self::IsomericTransition => "IT",
+            Self::SpontaneousFission => "SF",
+            Self::Proton => "p",
+            Self::Neutron => "n",
+            Self::BetaMinusNeutron => "β⁻n",
+            Self::BetaMinusAlpha => "β⁻α",
+            Self::BetaPlusProton => "β⁺p",
+            Self::BetaPlusAlpha => "β⁺α",
+            Self::DoubleBetaMinus => "2β⁻",
+            Self::DoubleElectronCapture => "2EC",
+            Self::Cluster => "Cluster",
+            Self::Other => "Other",
+        }
+    }
+}
+
+impl fmt::Display for DecayModeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.symbol())
     }
 }
 
@@ -313,6 +438,16 @@ pub struct EmissionFilter<'a> {
     pub min_intensity_pct: Option<f64>,
     /// If `Some`, only include emissions whose `kind` is in this slice.
     pub kinds: Option<&'a [EmissionKind]>,
+}
+
+impl EmissionFilter<'static> {
+    /// Filter accepting only photon emissions (`Gamma`, `XRay`, `Annihilation`).
+    pub const fn photons() -> Self {
+        Self {
+            min_intensity_pct: None,
+            kinds: Some(EmissionKind::PHOTONS),
+        }
+    }
 }
 
 /// Borrowed view of a full nuclide record in [`DecayDb`].
@@ -486,6 +621,16 @@ impl<'a> NuclideRecordRef<'a> {
             kind: e.kind,
             origin: db.str_at(e.origin),
         })
+    }
+
+    /// True if this nuclide has at least one photon emission (`Gamma`, `XRay`, or `Annihilation`).
+    pub fn has_photons(&self) -> bool {
+        self.emissions().any(|e| e.kind.is_photon())
+    }
+
+    /// True if this nuclide has at least one emission of the given [`EmissionKind`].
+    pub fn has_emission_kind(&self, kind: EmissionKind) -> bool {
+        self.emissions().any(|e| e.kind == kind)
     }
 }
 
@@ -1276,5 +1421,49 @@ mod tests {
                 "{parent} should resolve {mode} -> {daughter}"
             );
         }
+    }
+
+    #[test]
+    fn emission_kind_helpers_and_display() {
+        assert!(EmissionKind::Gamma.is_photon());
+        assert!(EmissionKind::XRay.is_photon());
+        assert!(EmissionKind::Annihilation.is_photon());
+        assert!(!EmissionKind::Alpha.is_photon());
+        assert!(EmissionKind::Alpha.is_charged_particle());
+        assert!(EmissionKind::Auger.is_charged_particle());
+        assert!(!EmissionKind::Gamma.is_charged_particle());
+
+        for kind in [
+            EmissionKind::Gamma,
+            EmissionKind::XRay,
+            EmissionKind::Alpha,
+            EmissionKind::BetaMinus,
+            EmissionKind::BetaPlus,
+            EmissionKind::Annihilation,
+            EmissionKind::ConversionElectron,
+            EmissionKind::Auger,
+        ] {
+            let s = kind.to_string();
+            assert_eq!(s.parse::<EmissionKind>().unwrap(), kind);
+            assert!(!kind.symbol().is_empty());
+        }
+        assert_eq!(EmissionKind::parse("β-"), Some(EmissionKind::BetaMinus));
+        assert_eq!(EmissionKind::parse("annihilation"), Some(EmissionKind::Annihilation));
+        assert_eq!(EmissionKind::parse("xray"), Some(EmissionKind::XRay));
+        assert_eq!(EmissionKind::parse("unknown"), None);
+
+        assert_eq!(DataSource::Ddep.to_string(), "DDEP");
+        assert_eq!(DataSource::Ensdf.to_string(), "ENSDF");
+        assert_eq!(DataSource::Nubase.to_string(), "NUBASE");
+        assert_eq!(DecayModeKind::BetaMinus.to_string(), "β⁻");
+
+        let db = DecayDb::all();
+        let cs137 = db.get_by_name("Cs-137").unwrap();
+        assert!(cs137.has_photons());
+        assert!(cs137.has_emission_kind(EmissionKind::Gamma));
+
+        let hits = db.emissions_in_window(661.66, 1.0, EmissionFilter::photons());
+        assert!(hits.iter().all(|h| h.emission.kind.is_photon()));
+        assert!(hits.iter().any(|h| h.nuclide == cs137.id()));
     }
 }
