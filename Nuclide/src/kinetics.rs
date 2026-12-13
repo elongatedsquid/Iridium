@@ -31,6 +31,171 @@ pub const AVOGADRO: f64 = crate::constant::AVOGADRO;
 /// Exact BIPM/ICRU definition of 1 Curie in Becquerels ($3.7 \times 10^{10}\text{ Bq}$).
 pub const BQ_PER_CURIE: f64 = 3.7e10;
 
+/// Common time units for radioactive half-lives and measurement durations.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TimeUnit {
+    /// Microsecond ($10^{-6}\text{ s}$).
+    Us,
+    /// Millisecond ($10^{-3}\text{ s}$).
+    Ms,
+    /// Second ($1\text{ s}$).
+    S,
+    /// Minute ($60\text{ s}$).
+    Min,
+    /// Hour ($3600\text{ s}$).
+    H,
+    /// Day ($86\,400\text{ s}$).
+    D,
+    /// Julian year ($365.25\text{ d} = 31\,557\,600\text{ s}$).
+    Yr,
+}
+
+impl TimeUnit {
+    /// All time units in ascending order.
+    pub const ALL: &'static [Self] = &[
+        Self::Us,
+        Self::Ms,
+        Self::S,
+        Self::Min,
+        Self::H,
+        Self::D,
+        Self::Yr,
+    ];
+
+    /// Short ASCII unit symbol (`"us"`, `"ms"`, `"s"`, `"min"`, `"h"`, `"d"`, `"yr"`).
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Us => "us",
+            Self::Ms => "ms",
+            Self::S => "s",
+            Self::Min => "min",
+            Self::H => "h",
+            Self::D => "d",
+            Self::Yr => "yr",
+        }
+    }
+
+    /// Number of seconds in 1 unit of `self`.
+    pub const fn seconds(self) -> f64 {
+        match self {
+            Self::Us => 1e-6,
+            Self::Ms => 1e-3,
+            Self::S => 1.0,
+            Self::Min => 60.0,
+            Self::H => 3_600.0,
+            Self::D => 86_400.0,
+            Self::Yr => 365.25 * 86_400.0,
+        }
+    }
+
+    /// Convert a value in `self` to seconds.
+    pub fn to_seconds(self, value: f64) -> f64 {
+        value * self.seconds()
+    }
+
+    /// Convert seconds into `self`.
+    pub fn from_seconds(self, seconds: f64) -> f64 {
+        seconds / self.seconds()
+    }
+
+    /// Pick the largest [`TimeUnit`] (`Us`..=`Yr`) with `|seconds| >= unit.seconds()`.
+    ///
+    /// Returns [`TimeUnit::S`] for `0.0` or non-finite values, and [`TimeUnit::Us`] for
+    /// sub-microsecond non-zero values.
+    pub fn best(seconds: f64) -> Self {
+        if !seconds.is_finite() || seconds == 0.0 {
+            return Self::S;
+        }
+        let abs_s = seconds.abs();
+        for &unit in Self::ALL.iter().rev() {
+            if abs_s >= unit.seconds() {
+                return unit;
+            }
+        }
+        Self::Us
+    }
+
+    /// Auto-scale a duration in seconds into `(scaled_value, unit)`.
+    pub fn scale(seconds: f64) -> (f64, Self) {
+        if !seconds.is_finite() || seconds == 0.0 {
+            return (0.0, Self::S);
+        }
+        let unit = Self::best(seconds);
+        (unit.from_seconds(seconds), unit)
+    }
+}
+
+impl fmt::Display for TimeUnit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.symbol())
+    }
+}
+
+impl FromStr for TimeUnit {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim() {
+            "us" | "µs" | "μs" => Ok(Self::Us),
+            "ms" => Ok(Self::Ms),
+            "s" | "sec" => Ok(Self::S),
+            "min" | "m" => Ok(Self::Min),
+            "h" | "hr" => Ok(Self::H),
+            "d" | "day" | "days" => Ok(Self::D),
+            "yr" | "y" | "a" | "year" | "years" => Ok(Self::Yr),
+            other => Err(format!("unknown time unit: {other:?}")),
+        }
+    }
+}
+
+/// Format a nuclear half-life in seconds as a human-readable string
+/// (`"stable"`, `"unknown"`, `"0 s"`, `"µs"`, `"ms"`, `"s"`, `"min"`, `"h"`, `"days"`,
+/// `"yr"`, `"Myr"`, `"Gyr"`, or scientific notation in years for $\ge 10^{12}\text{ s}$).
+pub fn format_half_life(seconds: f64) -> String {
+    if seconds.is_infinite() {
+        return "stable".into();
+    }
+    if seconds.is_nan() {
+        return "unknown".into();
+    }
+    let abs_s = seconds.abs();
+    if abs_s == 0.0 {
+        return "0 s".into();
+    }
+    let year = TimeUnit::Yr.seconds();
+    if abs_s >= 1e12 {
+        return format!("{:.3e} yr", seconds / year);
+    }
+    if abs_s >= year {
+        let y = seconds / year;
+        if y.abs() >= 1e9 {
+            return format!("{:.2} Gyr", y / 1e9);
+        }
+        if y.abs() >= 1e6 {
+            return format!("{:.2} Myr", y / 1e6);
+        }
+        return format!("{y:.2} yr");
+    }
+    if abs_s >= TimeUnit::D.seconds() {
+        return format!("{:.2} days", seconds / TimeUnit::D.seconds());
+    }
+    if abs_s >= TimeUnit::H.seconds() {
+        return format!("{:.2} h", seconds / TimeUnit::H.seconds());
+    }
+    if abs_s >= TimeUnit::Min.seconds() {
+        return format!("{:.2} min", seconds / TimeUnit::Min.seconds());
+    }
+    if abs_s < 1e-3 {
+        return format!("{:.2} µs", seconds * 1e6);
+    }
+    if abs_s < 1.0 {
+        return format!("{:.2} ms", seconds * 1e3);
+    }
+    format!("{seconds:.2} s")
+}
+
 /// Common radioactivity units with exact conversions to/from Becquerels (Bq).
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -927,5 +1092,32 @@ mod tests {
         assert_eq!(integrated_decays(1000.0, 100.0, 0.0), 0.0);
         assert_eq!(integrated_decays(1000.0, -1.0, 5.0), 5000.0);
         assert_eq!(integrated_decays(1000.0, f64::INFINITY, 5.0), 5000.0);
+    }
+
+    #[test]
+    fn time_unit_and_half_life_formatting() {
+        assert_eq!(TimeUnit::ALL.len(), 7);
+        for &u in TimeUnit::ALL {
+            let s = u.to_string();
+            assert_eq!(s, u.symbol());
+            assert_eq!(s.parse::<TimeUnit>().unwrap(), u);
+        }
+        assert_eq!("µs".parse::<TimeUnit>().unwrap(), TimeUnit::Us);
+        assert!("bogus".parse::<TimeUnit>().is_err());
+
+        assert_eq!(TimeUnit::scale(0.0), (0.0, TimeUnit::S));
+        assert_eq!(TimeUnit::scale(120.0), (2.0, TimeUnit::Min));
+        assert_eq!(TimeUnit::scale(1e-7).1, TimeUnit::Us);
+
+        assert_eq!(format_half_life(f64::INFINITY), "stable");
+        assert_eq!(format_half_life(f64::NAN), "unknown");
+        assert_eq!(format_half_life(0.0), "0 s");
+        assert_eq!(format_half_life(5e-6), "5.00 µs");
+        assert_eq!(format_half_life(0.025), "25.00 ms");
+        assert_eq!(format_half_life(42.0), "42.00 s");
+        assert_eq!(format_half_life(120.0), "2.00 min");
+        assert_eq!(format_half_life(7200.0), "2.00 h");
+        assert_eq!(format_half_life(86_400.0 * 3.0), "3.00 days");
+        assert_eq!(format_half_life(31_557_600.0 * 5.0), "5.00 yr");
     }
 }
