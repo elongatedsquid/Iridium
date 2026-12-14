@@ -1,81 +1,147 @@
-# Iridium
-Atomic Physics Library
+# Iridium (`nuclide`)
 
-## Nuclide 
-  This is a nuclide database meant to address two issues. The lack of any nuclide databases in Rust, and the generally limited
- and outdated information other databases have (frequently copying data from Wikipedia or T. Gray's periodic table, which are outdated in there own right). The current version of this library has data on 3584 nuclides in their ground-base states. The primary sources are NUBASE2020[8], the ENDSF[9], and various Nuclear Data Sheets.
-  In cases of ambiguity, estimates are made by the author based on trends from the neighboring nuclides. 
-  
-                                                       -Sory, J.A
-#### Available Data
-- Electronegative Values predicted for the thermochemical electronega
-tivity, currently the best predictor of experimental values[1].
-- Pauling  Electronegativity using the Pauling scale, mostly kept for completeness as
-the Pauling scale performs poorly in application [3].
-- Allen Electronegativity using the Allen scale[2]
-- Electron Affinities of the elements, in kilojoules/mol
-- Ionization Energies of all known electron configurations
-- Covalent Radii The covalent radii calculated from single[5], double[6] and triple[7] bonds
-- Van der Waal radii approximated in crystalline structures and isolated atoms. 
-Unlike most libraries and databases which use Bondi’s approximations to the van der Waal
-radius, Batsanov’s approximations are used here [4].
-- Half-life, mean lifetime and decay constant for each nuclide.
-- Atomic mass, binding energy and mass defect for each nuclide.
+A standalone, batteries-included nuclear physics, radioactive decay, and atomic data library in Rust.
 
-#### Features                                        
-In addition to providing the previous information this library has some other features. 
-- Simple modeling of decay including decay particle energies
-- Prediction of mass and binding energies of theorectical nuclides using the Duflo-Zuker 10-parameter mass model
-- Natural abundance fractions 
+## Overview
 
-#### Usage 
-   ```rust
+`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **4,170 nuclides** (including **787 metastable isomers**), **296,897 discrete decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
 
- use ::Nuclide::{Nuclide,ChemElement,Isotope,::decay::TotalDecay};
- 
-   // Create mutable U-235 nuclide, mutable to permit decay. 
-   
-  let mut u235 = Nuclide::new("U-235").unwrap();
-  
-  // Or alternately 
-  let mut u235 = "U-235".parse::<Nuclide>().unwrap();
-  
-   // Approximation ionization energy of U-235 +52 in kilojoules per mole 
-   
-   assert_eq!(u235.ionization_energies(52).unwrap(),283474.03313085996);
-   
-   // Model the decay over 5x10^20 seconds, total energy and particles are released 
-   
-   let (decay_energy, decay_particles) = u235.decay::<TotalDecay>(5E+20);
-   
-   assert_eq!(u235.to_string(), "Pb-206")
- ```
+Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF** [9, 11], **NUBASE2020 / AME2020** [8, 17], **NIST NCNR** [12], and **NIST XCOM / Hubbell & Seltzer** [15].
 
-#### References
-[1] Tantardini, C., Oganov, A.R. ”Thermochemical Electronegatives of the elements”. Nature Commu-
-nications 12, 2087 (2021).doi:10.1038/s41467-021-22429-0
+## Cargo Features
 
-[2] Allen, L.C. ”Electronegativity is the average one-electron energy of the valence-shell electrons in
-ground-state free atoms”. Journal of the American Chemical Society. 111(25),1989. pp. 9003-9014.
-doi:10.1021/ja00207a003
+| Feature | Default | Description |
+| --- | --- | --- |
+| `emissions` | **Yes** | Embeds `Nuclide/data/all.nucdb` (`NUCDB002`) via `miniz_oxide` and enables `DecayDb::all()`. |
+| `serde` | No | Derives `Serialize` / `Deserialize` for public types (`Nuclide`, `NuclideId`, `Element`, `Uncertain`, `Inventory`, `BinnedSpectrum`, etc.). |
 
-[3] Lynne Reed Murphy, Terry L. Meek, A. Louis Allred, and Leland C. Allen. ”Evaluation and Test
-of Pauling’s Electronegativity Scale”. The Journal of Physical Chemistry. vol. 104 (24), 2000. pp.
-5867-5871 doi:10.1021/jp000288e
+With `--no-default-features`, the crate has **zero dependencies** and still provides all 3,585 ground-state nuclides, elemental/periodic-table data, `NuclideId`, `Uncertain<f64>`, `DecayRng`, `ActivityUnit`, and `BinnedSpectrum`.
 
-[4] Batsanov, S.S. ”Van der Waals Radii of Elements”.Inorganic Materials Vol 37, 2001. pp. 871-
-885.doi:10.1023/A:1011625728803
+## Available Data & Capabilities
 
-[5] Pyykkö, P., Atsumi, M. (2009). Molecular Single-Bond Covalent Radii for Elements 1-118. Chemistry
- A European Journal, 15(1), 186–197. doi:10.1002/chem.200800987
- 
-[6] Pyykkö, P., Atsumi, M. (2009). Molecular Double-Bond Covalent Radii for Elements Li–E112. Chem-
-istry - A European Journal, 15(46), 12770–12779. doi:10.1002/chem.200901472
+### Atomic & Elemental Properties (`Element`, `Nuclide`, `ChemElement`)
+- **Periodic table & multilingual lookups**: symbols, atomic numbers, periods, IUPAC groups, natural abundance fractions (`NuclideFraction`), and element names in English, Spanish, French, German, Polish, and Russian (`Lang`).
+- **Electronegativity**: Oganov–Tantardini thermochemical [1], Allen [2], Pauling [3], and Mulliken scales.
+- **Atomic structure**: electron affinities (kJ/mol), ionization energies for all known electron configurations, Pyykkö single/double/triple covalent radii [5, 6, 7], ionic radii, and Batsanov crystalline/isolated van der Waals radii [4].
 
-[7] Pyykkö, P., Riedel, S., Patzschke, M. (2005). Triple-Bond Covalent Radii. Chemistry - A European
-Journal, 11(12), 3511–3520. doi:10.1002/chem.20040129
+### Nuclear & Decay Evaluation Database (`DecayDb`, `NuclideId`, `Uncertain<f64>`)
+- **Isomer-aware identifiers (`NuclideId`)**: parses `"Cs-137"`, `"Cs137"`, `"137Cs"`, `"Ba-137m"`, `"Am-242m2"`, and `ZZZAAAM` codes.
+- **Evaluated nuclear metadata** (with `1σ` uncertainties via `Uncertain<f64>`): half-lives, atomic masses, specific activities (Bq/g), isomer excitation energies ($E_x$), empirical mass excess ($\Delta$), empirical binding energies ($B$ and $B/A$), spin-parity ($J^\pi$), natural abundances, separation energies ($S_n, S_p$), and decay $Q$-values ($Q_{\beta^-}, Q_\alpha, Q_{\text{EC}}$).
+- **Discrete decay emissions & fast energy search**: $\gamma$, X-ray, $\alpha$, $\beta^-$, $\beta^+$, 511 keV annihilation, conversion electrons, and Auger electrons with $O(\log M)$ energy-window search (`emissions_in_range`, `emissions_in_window`).
+- **Typed decay branches & chain traversal**: structured `DecayModeKind` plus `decay_chain` and `decay_chain_with_isomers`.
+- **Reaction data**: 2200 m/s thermal neutron absorption & bound scattering cross sections in barns (NIST NCNR / Sears 1992 [12]) and IAEA cumulative & independent fission product yields (`Thermal`, `Fast`, `HighEnergy` 14 MeV) for `Th-232`, `U-233`, `U-235`, `U-238`, `Np-237`, `Pu-239`, `Pu-241`, and `Am-241`.
+- **Theoretical mass model**: Duflo–Zuker 10-parameter (DZ-10) mass and binding-energy prediction (`Nuclide::create`).
 
-[8] Kondev, F.G et al. ”The NUBASE2020 evaluation of nuclear physics properties”. 2021 Chinese Phys.
-C45 030001
+### Deterministic Decay Kinetics & Monte Carlo (`kinetics`, `DecayRng`)
+- **Bateman equation solver (`DecayDb::evolve`)**: solves coupled branching decay DAGs using Van Loan (1978) scaling-and-squaring [13, 14] on the topologically sorted Metzler generator matrix, returning both instantaneous atom counts $N_i(t)$ / activities $A_i(t)$ and cumulative decays $\int_0^t A_i(\tau)\,d\tau$ without cancellation on equal half-lives or stiff chains.
+- **Unit conversions (`ActivityUnit`)**: exact BIPM/ICRU/CODATA conversions between `Bq`, `kBq`, `MBq`, `GBq`, `TBq`, `Ci`, `mCi`, `µCi`, `nCi`, `pCi`, `dpm`, atom counts, and sample mass (g).
+- **Seedable Monte Carlo decay (`DecayRng`)**: deterministic SplitMix64 PRNG for reproducible single-atom decay chains (`decay_with_rng`, `decay_time_with_rng`).
 
-[9] Brookhaven National Laboratory. https://www.nndc.bnl.gov/ensdf/. Accessed Jul 16 2021.
+### Radiation Physics & Spectroscopy (`spectrum`)
+- **Mean emitted energies & decay heat**: per-radiation-type mean energy per disintegration (`mean_energies_kev`) and decay heat in W/Bq (`decay_heat_w_per_bq`).
+- **Air kerma rate constant ($\Gamma_\delta$)**: computed from NIST Hubbell & Seltzer (2004) dry-air $(\mu_{\text{en}}/\rho)_{\text{air}}$ [15, 16] in $\mu\text{Gy}\cdot\text{m}^2/(\text{h}\cdot\text{MBq})$.
+- **Detector spectrum synthesis (`BinnedSpectrum`)**: aggregates inventory emission lines (`inventory_emissions`) and applies area-conserving Gaussian FWHM broadening.
+
+## Usage
+
+### Basic Nuclide Lookup & Deterministic Monte Carlo Decay
+```rust
+use nuclide::decay::TotalDecay;
+use nuclide::{ChemElement, DecayRng, Isotope, Nuclide};
+
+let mut u238 = Nuclide::new("U-238").unwrap();
+assert_eq!(Nuclide::new("238U"), Some(u238));
+
+// Empirical AME2020 binding energy per nucleon (MeV)
+let fe56 = Nuclide::new("Fe-56").unwrap();
+assert!((fe56.binding_energy_per_nucleon() - 8.7903).abs() < 1e-3);
+
+// Deterministic stochastic decay chain with a seeded PRNG
+let mut rng = DecayRng::from_seed(42);
+let (decay_energy_mev, particles) = u238.decay_with_rng::<TotalDecay>(5e20, &mut rng);
+assert_eq!(u238.to_string(), "Pb-206");
+```
+
+### Evaluated Database, Fission Yields & Thermal Cross Sections
+```rust
+use nuclide::{
+    DecayDb, EmissionFilter, EmissionKind, FissionYieldKind, NeutronSpectrum, NuclideId,
+};
+
+let db = DecayDb::all();
+
+// Isomer-aware lookup with evaluated metadata & uncertainties
+let ba137m = db.get_by_name("Ba-137m").unwrap();
+assert_eq!(ba137m.spin_parity(), "11/2-");
+assert!((ba137m.excitation_kev().value - 661.66).abs() < 0.5);
+
+// Energy-window gamma search (661.66 ± 0.5 keV, intensity >= 50%)
+let hits = db.emissions_in_window(
+    661.66,
+    0.5,
+    EmissionFilter {
+        min_intensity_pct: Some(50.0),
+        kinds: Some(&[EmissionKind::Gamma]),
+    },
+);
+
+// Thermal neutron absorption cross section (barns) & U-235 thermal fission yield
+let b10_xs = db.get_by_name("B-10").unwrap().thermal_absorption_barns().unwrap();
+let u235 = NuclideId::parse("U-235").unwrap();
+let cs137 = NuclideId::parse("Cs-137").unwrap();
+let fy = db
+    .fission_yield(u235, cs137, FissionYieldKind::Cumulative, NeutronSpectrum::Thermal)
+    .unwrap();
+```
+
+### Bateman Decay Kinetics & Spectrum Synthesis
+```rust
+use nuclide::{BinnedSpectrum, DecayDb, EmissionFilter, EmissionKind, EvolveOptions, Inventory, NuclideId};
+
+let db = DecayDb::all();
+let ba140 = NuclideId::parse("Ba-140").unwrap();
+let la140 = NuclideId::parse("La-140").unwrap();
+
+// Evolve 1e15 atoms of Ba-140 forward by 5 days
+let initial = Inventory::new().with_atoms(ba140, 1e15);
+let evolved = db.evolve(&initial, 5.0 * 86_400.0, EvolveOptions::default());
+let la140_bq = evolved.inventory.activity_bq(db, la140);
+
+// Aggregate gamma lines from the evolved inventory and synthesize a detector spectrum
+let lines = db.inventory_emissions(
+    &evolved.inventory,
+    EmissionFilter {
+        min_intensity_pct: Some(1.0),
+        kinds: Some(&[EmissionKind::Gamma]),
+    },
+);
+let spectrum = BinnedSpectrum::from_emissions(&lines, 0.0, 2_000.0, 2000, |e| 0.05 * e.sqrt());
+```
+
+## Rebuilding the Embedded Database
+
+The embedded database `Nuclide/data/all.nucdb` is built by [`scripts/build_nucdb.py`](scripts/build_nucdb.py) (Python 3 stdlib only):
+
+```bash
+python3 scripts/build_nucdb.py
+```
+
+## References
+
+1. Tantardini, C., & Oganov, A. R. (2021). "Thermochemical electronegativities of the elements." *Nature Communications* 12, 2087. doi:10.1038/s41467-021-22429-0
+2. Allen, L. C. (1989). "Electronegativity is the average one-electron energy of the valence-shell electrons in ground-state free atoms." *J. Am. Chem. Soc.* 111(25), 9003–9014. doi:10.1021/ja00207a003
+3. Murphy, L. R., Meek, T. L., Allred, A. L., & Allen, L. C. (2000). "Evaluation and test of Pauling's electronegativity scale." *J. Phys. Chem. A* 104(24), 5867–5871. doi:10.1021/jp000288e
+4. Batsanov, S. S. (2001). "Van der Waals radii of elements." *Inorganic Materials* 37, 871–885. doi:10.1023/A:1011625728803
+5. Pyykkö, P., & Atsumi, M. (2009). "Molecular single-bond covalent radii for elements 1–118." *Chem. Eur. J.* 15(1), 186–197. doi:10.1002/chem.200800987
+6. Pyykkö, P., & Atsumi, M. (2009). "Molecular double-bond covalent radii for elements Li–E112." *Chem. Eur. J.* 15(46), 12770–12779. doi:10.1002/chem.200901472
+7. Pyykkö, P., Riedel, S., & Patzschke, M. (2005). "Triple-bond covalent radii." *Chem. Eur. J.* 11(12), 3511–3520. doi:10.1002/chem.200401299
+8. Kondev, F. G., Wang, M., Huang, W. J., Naimi, S., & Audi, G. (2021). "The NUBASE2020 evaluation of nuclear physics properties." *Chin. Phys. C* 45, 030001.
+9. Brookhaven National Laboratory, NNDC ENSDF. https://www.nndc.bnl.gov/ensdf/
+10. Laboratoire National Henri Becquerel (LNHB) / Decay Data Evaluation Project (DDEP). http://www.lnhb.fr/nuclear-data/nuclear-data-table/
+11. IAEA Nuclear Data Section, LiveChart of Nuclides REST API. https://nds.iaea.org/relnsd/v1/data
+12. Sears, V. F. (1992). "Neutron scattering lengths and cross sections." *Neutron News* 3(3), 26–37 (NIST Center for Neutron Research).
+13. Bateman, H. (1910). "The solution of a system of differential equations occurring in the theory of radioactive transformations." *Proc. Cambridge Philos. Soc.* 15, 423–427.
+14. Van Loan, C. (1978). "Computing integrals involving the matrix exponential." *IEEE Trans. Autom. Control* 23(3), 395–404.
+15. Hubbell, J. H., & Seltzer, S. M. (2004). *Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients*, NIST Standard Reference Database 126.
+16. Smith, D. S., & Stabin, M. G. (2012). "Exposure rate constants and lead shielding values for over 1,100 radionuclides." *Health Physics* 102(3), 271–291.
+17. Wang, M., Huang, W. J., Kondev, F. G., Audi, G., & Naimi, S. (2021). "The AME 2020 atomic mass evaluation." *Chin. Phys. C* 45, 030003; CODATA 2018/2022 fundamental physical constants.
