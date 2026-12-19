@@ -1,3 +1,5 @@
+//! Scalar quantities with optional symmetric 1σ uncertainties.
+
 use std::fmt;
 
 use crate::constant::AVOGADRO;
@@ -6,7 +8,9 @@ use crate::constant::AVOGADRO;
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Uncertain<T = f64> {
+    /// Central (nominal) value.
     pub value: T,
+    /// Optional 1σ symmetric standard uncertainty, or `None` if exact/unreported.
     pub uncertainty: Option<T>,
 }
 

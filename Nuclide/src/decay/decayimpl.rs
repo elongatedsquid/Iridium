@@ -1,7 +1,7 @@
 use crate::decay::{internal::InternalDecay, types::*};
 use crate::nuclidedata::decay_chain::DECAY_CHAIN;
 
-// Modes of decay
+/// Marker trait for radioactive decay channels usable with [`crate::Isotope::decay`] and [`crate::Isotope::decay_time`].
 pub trait DecayMode: InternalDecay {}
 
 impl DecayMode for TotalDecay {}

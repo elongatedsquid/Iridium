@@ -1,3 +1,5 @@
+//! Subatomic and nuclear decay product particle representations.
+
 use crate::nstruct::Nuclide;
 
 /// Conversion factor from MeV/c² to kg (CODATA 2018/2022).
@@ -7,11 +9,17 @@ const MEV_TO_KG: f64 = 1.782_661_921_627_897_5e-30;
 #[derive(Debug, Copy, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Lepton {
+    /// Electron (`e⁻` / `β⁻`) with kinetic energy in MeV.
     Electron(f64),
+    /// Muon (`μ⁻`) with kinetic energy in MeV.
     Muon(f64),
+    /// Tau lepton (`τ⁻`) with kinetic energy in MeV.
     Tau(f64),
+    /// Electron neutrino (`ν_e`) with kinetic energy in MeV.
     ElectronNeutrino(f64),
+    /// Muon neutrino (`ν_μ`) with kinetic energy in MeV.
     MuNeutrino(f64),
+    /// Tau neutrino (`ν_τ`) with kinetic energy in MeV.
     TauNeutrino(f64),
 }
 
@@ -19,11 +27,17 @@ pub enum Lepton {
 #[derive(Debug, Copy, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AntiLepton {
+    /// Positron (`e⁺` / `β⁺`) with kinetic energy in MeV.
     Electron(f64),
+    /// Antimuon (`μ⁺`) with kinetic energy in MeV.
     Muon(f64),
+    /// Antitau (`τ⁺`) with kinetic energy in MeV.
     Tau(f64),
+    /// Electron antineutrino (`ν̄_e`) with kinetic energy in MeV.
     ElectronNeutrino(f64),
+    /// Muon antineutrino (`ν̄_μ`) with kinetic energy in MeV.
     MuNeutrino(f64),
+    /// Tau antineutrino (`ν̄_τ`) with kinetic energy in MeV.
     TauNeutrino(f64),
 }
 
@@ -31,7 +45,9 @@ pub enum AntiLepton {
 #[derive(Debug, Copy, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Baryon {
+    /// Proton (`p`) with kinetic energy in MeV.
     Proton(f64),
+    /// Neutron (`n`) with kinetic energy in MeV.
     Neutron(f64),
 }
 
@@ -39,7 +55,9 @@ pub enum Baryon {
 #[derive(Debug, Copy, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AntiBaryon {
+    /// Antiproton (`p̄`) with kinetic energy in MeV.
     Proton(f64),
+    /// Antineutron (`n̄`) with kinetic energy in MeV.
     Neutron(f64),
 }
 
@@ -234,6 +252,7 @@ pub enum Particle {
 }
 
 impl Particle {
+    /// Returns a human-readable string describing the particle's energy and type (e.g. `"0.662 MeV γ"`).
     pub fn identity(&self) -> String {
         match self {
             Particle::Photon(x) => format!("{x} MeV γ"),
@@ -268,6 +287,7 @@ impl Particle {
         }
     }
 
+    /// Returns the particle's kinetic energy in MeV (or photon energy for [`Particle::Photon`]).
     pub fn energy(&self) -> f64 {
         match self {
             Particle::Photon(x)

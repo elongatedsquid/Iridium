@@ -19,3 +19,11 @@ serde = ["dep:serde"]
 [dependencies]
 miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
 serde = { version = "1", optional = true, features = ["derive"] }
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+invalid_codeblock_attributes = "deny"
+bare_urls = "warn"

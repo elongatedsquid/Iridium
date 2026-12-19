@@ -1,14 +1,18 @@
-/// Languages
-///
-/// English Spanish,French, Russian, German, and Polish are supported
+/// Supported languages for localized chemical element names.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lang {
+    /// English.
     En,
+    /// Spanish (`Español`).
     Es,
+    /// French (`Français`).
     Fr,
+    /// Russian (`Русский`).
     Ru,
+    /// Polish (`Polski`).
     Pl,
+    /// German (`Deutsch`).
     De,
 }
 

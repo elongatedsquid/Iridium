@@ -1,3 +1,5 @@
+//! Integration tests for [`nuclide::Nuclide`] parsing, decay, and elemental properties.
+
 use nuclide::decay::{AlphaEmission, ElectronEmission, TotalDecay};
 use nuclide::{ChemElement, DecayRng, Isotope, Nuclide};
 

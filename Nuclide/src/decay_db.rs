@@ -1,3 +1,5 @@
+//! Compact, indexed nuclear decay, emission, cross-section, and fission-yield database (`NUCDB002`).
+
 use std::fmt;
 use std::str::FromStr;
 #[cfg(feature = "emissions")]
@@ -12,11 +14,17 @@ const MAGIC: &[u8; 8] = b"NUCDB002";
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecayDbError {
+    /// Zlib decompression of the `.nucdb` payload failed.
     DecompressFailed,
+    /// Header magic bytes did not match `NUCDB002`.
     InvalidMagic,
+    /// Input buffer ended before all declared records were read.
     Truncated,
+    /// Embedded string table contained invalid UTF-8 bytes.
     InvalidUtf8,
+    /// Packed `u32` nuclide identifier was invalid.
     InvalidNuclideId(u32),
+    /// Table offset or slice length exceeded the backing buffer bounds.
     OutOfBounds,
 }
 
@@ -82,14 +90,23 @@ impl fmt::Display for DataSource {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum EmissionKind {
+    /// Nuclear gamma ray (`γ`).
     Gamma,
+    /// Atomic X-ray (`X`).
     XRay,
+    /// Alpha particle (`α`).
     Alpha,
+    /// Beta-minus electron (`β⁻`).
     BetaMinus,
+    /// Beta-plus positron (`β⁺`).
     BetaPlus,
+    /// 511 keV positron-annihilation photon.
     Annihilation,
+    /// Internal-conversion electron (`CE`).
     ConversionElectron,
+    /// Atomic Auger electron.
     Auger,
+    /// Other or unclassified radiation type code.
     Other(u8),
 }
 
@@ -193,22 +210,39 @@ impl FromStr for EmissionKind {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DecayModeKind {
+    /// Alpha decay (`α`).
     Alpha,
+    /// Beta-minus decay (`β⁻`).
     BetaMinus,
+    /// Beta-plus / positron decay (`β⁺`).
     BetaPlus,
+    /// Orbital electron capture (`EC`).
     ElectronCapture,
+    /// Combined electron capture and beta-plus decay (`EC+β⁺`).
     BetaPlusOrEc,
+    /// Isomeric transition (`IT`).
     IsomericTransition,
+    /// Spontaneous fission (`SF`).
     SpontaneousFission,
+    /// Proton emission (`p`, `2p`, `3p`).
     Proton,
+    /// Neutron emission (`n`, `2n`, `3n`).
     Neutron,
+    /// Beta-delayed neutron emission (`β⁻n`).
     BetaMinusNeutron,
+    /// Beta-delayed alpha emission (`β⁻α`).
     BetaMinusAlpha,
+    /// Beta-plus/EC-delayed proton emission (`β⁺p` / `ECp`).
     BetaPlusProton,
+    /// Beta-plus/EC-delayed alpha emission (`β⁺α` / `ECα`).
     BetaPlusAlpha,
+    /// Double beta-minus decay (`2β⁻`).
     DoubleBetaMinus,
+    /// Double electron capture or double beta-plus decay (`2EC` / `2β⁺`).
     DoubleElectronCapture,
+    /// Heavy cluster emission (e.g. `¹⁴C`).
     Cluster,
+    /// Other or unrecognized decay mode string.
     Other,
 }
 
@@ -332,10 +366,15 @@ impl NeutronSpectrum {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FissionYieldRef {
+    /// Fissioning parent actinide nuclide.
     pub parent: NuclideId,
+    /// Produced fission-product nuclide.
     pub product: NuclideId,
+    /// Cumulative vs. independent yield classification.
     pub kind: FissionYieldKind,
+    /// Incident neutron energy spectrum (or spontaneous fission).
     pub spectrum: NeutronSpectrum,
+    /// Yield as a fraction per fission (with optional 1σ uncertainty).
     pub yield_fraction: Uncertain<f64>,
 }
 
@@ -384,7 +423,9 @@ struct BranchEntry {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ParentLink {
+    /// Parent nuclide that decays into the referenced daughter.
     pub parent: NuclideId,
+    /// Branching intensity in percent (`0..=100`).
     pub branching_pct: f64,
 }
 
@@ -400,8 +441,11 @@ struct EmissionEntry {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DecayBranchRef<'a> {
+    /// Daughter nuclide produced by this branch, or `None` for non-specific channels (e.g. spontaneous fission).
     pub daughter: Option<NuclideId>,
+    /// Branching intensity in percent (`0..=100`).
     pub branching_pct: f64,
+    /// Raw decay mode string from the underlying evaluation (e.g. `"B-"`, `"EC+B+"`, `"IT"`).
     pub mode: &'a str,
 }
 
@@ -416,9 +460,13 @@ impl<'a> DecayBranchRef<'a> {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct EmissionRef<'a> {
+    /// Discrete emission energy in keV (with optional 1σ uncertainty).
     pub energy_kev: Uncertain<f64>,
+    /// Emission probability per 100 parent decays in percent (with optional 1σ uncertainty).
     pub intensity_pct: Uncertain<f64>,
+    /// Particle or photon radiation category.
     pub kind: EmissionKind,
+    /// Evaluation origin/transition label (e.g. X-ray shell or daughter nuclide).
     pub origin: &'a str,
 }
 
@@ -426,8 +474,11 @@ pub struct EmissionRef<'a> {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct EmissionMatch<'a> {
+    /// Emitting nuclide identifier.
     pub nuclide: NuclideId,
+    /// Provenance of the nuclide's evaluation record.
     pub source: DataSource,
+    /// Matched discrete emission line.
     pub emission: EmissionRef<'a>,
 }
 
@@ -468,6 +519,7 @@ impl fmt::Debug for NuclideRecordRef<'_> {
 }
 
 impl<'a> NuclideRecordRef<'a> {
+    /// Returns the compact [`NuclideId`] of this record.
     pub const fn id(&self) -> NuclideId {
         self.entry.id
     }
@@ -477,22 +529,27 @@ impl<'a> NuclideRecordRef<'a> {
         self.entry.id.to_ground_nuclide()
     }
 
+    /// Returns the evaluation provenance ([`DataSource`]) for this record.
     pub const fn source(&self) -> DataSource {
         self.entry.source
     }
 
+    /// Returns the bibliographic or evaluation citation string embedded for this nuclide.
     pub fn citation(&self) -> &'a str {
         self.db.str_at(self.entry.citation)
     }
 
+    /// Returns the half-life in seconds (`f64::INFINITY` for stable nuclides).
     pub const fn half_life_s(&self) -> Uncertain<f64> {
         self.entry.half_life_s
     }
 
+    /// Returns the atomic mass in unified atomic mass units (`u` / Da).
     pub const fn atomic_mass_u(&self) -> Uncertain<f64> {
         self.entry.atomic_mass_u
     }
 
+    /// Returns the specific activity in Bq/g (`0.0` for stable nuclides).
     pub const fn specific_activity_bq_per_g(&self) -> Uncertain<f64> {
         self.entry.specific_activity_bq_per_g
     }
@@ -594,6 +651,7 @@ impl<'a> NuclideRecordRef<'a> {
             .then_some(self.entry.thermal_scattering_barns)
     }
 
+    /// Returns an iterator over all outgoing decay branches of this nuclide.
     pub fn daughters(&self) -> impl ExactSizeIterator<Item = DecayBranchRef<'a>> + 'a {
         let start = self.entry.daughter_start as usize;
         let end = start + self.entry.daughter_len as usize;
@@ -605,12 +663,14 @@ impl<'a> NuclideRecordRef<'a> {
         })
     }
 
+    /// Returns all known parent nuclides that decay directly into this nuclide.
     pub fn parents(&self) -> &'a [ParentLink] {
         let start = self.entry.parent_start as usize;
         let end = start + self.entry.parent_len as usize;
         &self.db.parents[start..end]
     }
 
+    /// Returns an iterator over all discrete decay emissions recorded for this nuclide.
     pub fn emissions(&self) -> impl ExactSizeIterator<Item = EmissionRef<'a>> + 'a {
         let start = self.entry.emission_start as usize;
         let end = start + self.entry.emission_len as usize;
@@ -876,6 +936,7 @@ impl DecayDb {
         self.nuclides.len()
     }
 
+    /// Returns `true` if the database contains no nuclide records.
     pub fn is_empty(&self) -> bool {
         self.nuclides.is_empty()
     }

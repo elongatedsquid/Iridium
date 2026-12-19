@@ -1,3 +1,5 @@
+//! Integration tests for [`nuclide::Element`] natural-abundance tables.
+
 use nuclide::{ChemElement, Element};
 
 #[test]

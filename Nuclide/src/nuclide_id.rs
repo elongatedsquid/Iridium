@@ -1,3 +1,5 @@
+//! Compact, isomer-aware nuclide identifiers (`(Z, A, isomer)`) and string parsing.
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -10,11 +12,22 @@ use crate::nuclidedata::lang::{Lang, NAME_DE, NAME_EN, NAME_ES, NAME_FR, NAME_PL
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NuclideIdError {
+    /// Input string was empty or whitespace-only.
     Empty,
+    /// Element symbol or name could not be matched to any known element (`Z = 1..=118`).
     UnknownElement(String),
+    /// Mass number `A` could not be parsed as a valid integer.
     InvalidMassNumber(String),
+    /// Metastable isomer suffix (e.g. `m`, `m1`, `m2`) was malformed or out of range.
     InvalidIsomer(String),
-    InvalidNucleonCount { z: u8, a: u16 },
+    /// Nucleon count `(z, a)` is physically invalid (e.g. `z == 0`, `z > 118`, or `a < z`).
+    InvalidNucleonCount {
+        /// Atomic number `Z` (proton count).
+        z: u8,
+        /// Mass number `A` (total nucleon count).
+        a: u16,
+    },
+    /// Input string did not match any supported nuclide notation.
     InvalidFormat(String),
 }
 

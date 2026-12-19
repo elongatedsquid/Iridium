@@ -1,3 +1,5 @@
+//! Example computing the standard atomic mass of an element from natural abundances.
+
 use nuclide::ChemElement;
 use nuclide::Nuclide;
 

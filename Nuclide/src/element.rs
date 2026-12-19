@@ -7,13 +7,10 @@ use crate::nuclidedata::{
 use crate::traits::ChemElement;
 use crate::Nuclide;
 
-// TODO
-// - calculate element mass const for each element
-// - #![warn(missing_docs)]
-
 #[derive(Clone, Debug, PartialEq)]
-/// Struct representing a fractional composition of multiple isotopes
+/// Fractional isotopic composition of an element (pairs of `(Nuclide, fraction)`).
 pub struct NuclideFraction {
+    /// Non-empty list of `(nuclide, fractional_abundance)` pairs.
     pub fractions: Vec<(Nuclide, f64)>,
 }
 
@@ -25,6 +22,10 @@ impl std::fmt::Display for NuclideFraction {
 }
 
 impl NuclideFraction {
+    /// Builds a [`NuclideFraction`] for `protons` from `(mass_number, fraction)` pairs.
+    ///
+    /// Returns `None` if `nucleon_fractions` is empty or any `(protons, mass_number)` pair
+    /// does not correspond to a known ground-state nuclide.
     pub fn from_nucleon_fractions(
         protons: u8,
         nucleon_fractions: &[(u16, f64)],
@@ -45,6 +46,11 @@ impl NuclideFraction {
             .map(|fractions| NuclideFraction { fractions })
     }
 
+    /// Builds a [`NuclideFraction`] without validating nuclide bounds.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any `(protons, mass_number)` pair is out of range for the static nuclide table.
     pub fn from_nucleon_fractions_unchecked(
         protons: u8,
         neutron_fractions: &[(u16, f64)],
@@ -61,6 +67,11 @@ impl NuclideFraction {
         NuclideFraction { fractions }
     }
 
+    /// Returns the terrestrial natural-abundance isotopic composition for atomic number `protons`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `protons` is outside `1..=118`.
     pub fn from_natural_abundancies(protons: u8) -> NuclideFraction {
         Element::from_protons(protons).abundant_nuclides()
     }
@@ -150,20 +161,242 @@ impl ChemElement for NuclideFraction {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Element {
-    H=1, He , Li , Be , B  , C  , N  , O  , F ,
-    Ne , Na , Mg , Al , Si , P  , S  , Cl , Ar,
-    K  , Ca , Sc , Ti , V  , Cr , Mn , Fe , Co,
-    Ni , Cu , Zn , Ga , Ge , As , Se , Br , Kr,
-    Rb , Sr , Y  , Zr , Nb , Mo , Tc , Ru , Rh,
-    Pd , Ag , Cd , In , Sn , Sb , Te , I  , Xe,
-    Cs , Ba , La , Ce , Pr , Nd , Pm , Sm , Eu,
-    Gd , Tb , Dy , Ho , Er , Tm , Yb , Lu , Hf,
-    Ta , W  , Re , Os , Ir , Pt , Au , Hg , Tl,
-    Pb , Bi , Po , At , Rn , Fr , Ra , Ac , Th,
-    Pa , U  , Np , Pu , Am , Cm , Bk , Cf , Es,
-    Fm , Md , No , Lr , Rf , Db , Sg , Bh , Hs,
-    Mt , Ds , Rg , Cn , Nh , Fl , Mc , Lv , Ts,
-    Og ,
+    /// Hydrogen (`Z = 1`).
+    H = 1,
+    /// Helium (`Z = 2`).
+    He,
+    /// Lithium (`Z = 3`).
+    Li,
+    /// Beryllium (`Z = 4`).
+    Be,
+    /// Boron (`Z = 5`).
+    B,
+    /// Carbon (`Z = 6`).
+    C,
+    /// Nitrogen (`Z = 7`).
+    N,
+    /// Oxygen (`Z = 8`).
+    O,
+    /// Fluorine (`Z = 9`).
+    F,
+    /// Neon (`Z = 10`).
+    Ne,
+    /// Sodium (`Z = 11`).
+    Na,
+    /// Magnesium (`Z = 12`).
+    Mg,
+    /// Aluminium (`Z = 13`).
+    Al,
+    /// Silicon (`Z = 14`).
+    Si,
+    /// Phosphorus (`Z = 15`).
+    P,
+    /// Sulfur (`Z = 16`).
+    S,
+    /// Chlorine (`Z = 17`).
+    Cl,
+    /// Argon (`Z = 18`).
+    Ar,
+    /// Potassium (`Z = 19`).
+    K,
+    /// Calcium (`Z = 20`).
+    Ca,
+    /// Scandium (`Z = 21`).
+    Sc,
+    /// Titanium (`Z = 22`).
+    Ti,
+    /// Vanadium (`Z = 23`).
+    V,
+    /// Chromium (`Z = 24`).
+    Cr,
+    /// Manganese (`Z = 25`).
+    Mn,
+    /// Iron (`Z = 26`).
+    Fe,
+    /// Cobalt (`Z = 27`).
+    Co,
+    /// Nickel (`Z = 28`).
+    Ni,
+    /// Copper (`Z = 29`).
+    Cu,
+    /// Zinc (`Z = 30`).
+    Zn,
+    /// Gallium (`Z = 31`).
+    Ga,
+    /// Germanium (`Z = 32`).
+    Ge,
+    /// Arsenic (`Z = 33`).
+    As,
+    /// Selenium (`Z = 34`).
+    Se,
+    /// Bromine (`Z = 35`).
+    Br,
+    /// Krypton (`Z = 36`).
+    Kr,
+    /// Rubidium (`Z = 37`).
+    Rb,
+    /// Strontium (`Z = 38`).
+    Sr,
+    /// Yttrium (`Z = 39`).
+    Y,
+    /// Zirconium (`Z = 40`).
+    Zr,
+    /// Niobium (`Z = 41`).
+    Nb,
+    /// Molybdenum (`Z = 42`).
+    Mo,
+    /// Technetium (`Z = 43`).
+    Tc,
+    /// Ruthenium (`Z = 44`).
+    Ru,
+    /// Rhodium (`Z = 45`).
+    Rh,
+    /// Palladium (`Z = 46`).
+    Pd,
+    /// Silver (`Z = 47`).
+    Ag,
+    /// Cadmium (`Z = 48`).
+    Cd,
+    /// Indium (`Z = 49`).
+    In,
+    /// Tin (`Z = 50`).
+    Sn,
+    /// Antimony (`Z = 51`).
+    Sb,
+    /// Tellurium (`Z = 52`).
+    Te,
+    /// Iodine (`Z = 53`).
+    I,
+    /// Xenon (`Z = 54`).
+    Xe,
+    /// Caesium (`Z = 55`).
+    Cs,
+    /// Barium (`Z = 56`).
+    Ba,
+    /// Lanthanum (`Z = 57`).
+    La,
+    /// Cerium (`Z = 58`).
+    Ce,
+    /// Praseodymium (`Z = 59`).
+    Pr,
+    /// Neodymium (`Z = 60`).
+    Nd,
+    /// Promethium (`Z = 61`).
+    Pm,
+    /// Samarium (`Z = 62`).
+    Sm,
+    /// Europium (`Z = 63`).
+    Eu,
+    /// Gadolinium (`Z = 64`).
+    Gd,
+    /// Terbium (`Z = 65`).
+    Tb,
+    /// Dysprosium (`Z = 66`).
+    Dy,
+    /// Holmium (`Z = 67`).
+    Ho,
+    /// Erbium (`Z = 68`).
+    Er,
+    /// Thulium (`Z = 69`).
+    Tm,
+    /// Ytterbium (`Z = 70`).
+    Yb,
+    /// Lutetium (`Z = 71`).
+    Lu,
+    /// Hafnium (`Z = 72`).
+    Hf,
+    /// Tantalum (`Z = 73`).
+    Ta,
+    /// Tungsten (`Z = 74`).
+    W,
+    /// Rhenium (`Z = 75`).
+    Re,
+    /// Osmium (`Z = 76`).
+    Os,
+    /// Iridium (`Z = 77`).
+    Ir,
+    /// Platinum (`Z = 78`).
+    Pt,
+    /// Gold (`Z = 79`).
+    Au,
+    /// Mercury (`Z = 80`).
+    Hg,
+    /// Thallium (`Z = 81`).
+    Tl,
+    /// Lead (`Z = 82`).
+    Pb,
+    /// Bismuth (`Z = 83`).
+    Bi,
+    /// Polonium (`Z = 84`).
+    Po,
+    /// Astatine (`Z = 85`).
+    At,
+    /// Radon (`Z = 86`).
+    Rn,
+    /// Francium (`Z = 87`).
+    Fr,
+    /// Radium (`Z = 88`).
+    Ra,
+    /// Actinium (`Z = 89`).
+    Ac,
+    /// Thorium (`Z = 90`).
+    Th,
+    /// Protactinium (`Z = 91`).
+    Pa,
+    /// Uranium (`Z = 92`).
+    U,
+    /// Neptunium (`Z = 93`).
+    Np,
+    /// Plutonium (`Z = 94`).
+    Pu,
+    /// Americium (`Z = 95`).
+    Am,
+    /// Curium (`Z = 96`).
+    Cm,
+    /// Berkelium (`Z = 97`).
+    Bk,
+    /// Californium (`Z = 98`).
+    Cf,
+    /// Einsteinium (`Z = 99`).
+    Es,
+    /// Fermium (`Z = 100`).
+    Fm,
+    /// Mendelevium (`Z = 101`).
+    Md,
+    /// Nobelium (`Z = 102`).
+    No,
+    /// Lawrencium (`Z = 103`).
+    Lr,
+    /// Rutherfordium (`Z = 104`).
+    Rf,
+    /// Dubnium (`Z = 105`).
+    Db,
+    /// Seaborgium (`Z = 106`).
+    Sg,
+    /// Bohrium (`Z = 107`).
+    Bh,
+    /// Hassium (`Z = 108`).
+    Hs,
+    /// Meitnerium (`Z = 109`).
+    Mt,
+    /// Darmstadtium (`Z = 110`).
+    Ds,
+    /// Roentgenium (`Z = 111`).
+    Rg,
+    /// Copernicium (`Z = 112`).
+    Cn,
+    /// Nihonium (`Z = 113`).
+    Nh,
+    /// Flerovium (`Z = 114`).
+    Fl,
+    /// Moscovium (`Z = 115`).
+    Mc,
+    /// Livermorium (`Z = 116`).
+    Lv,
+    /// Tennessine (`Z = 117`).
+    Ts,
+    /// Oganesson (`Z = 118`).
+    Og,
 }
 
 impl std::fmt::Display for Element {
@@ -529,6 +762,7 @@ const ABUNDANCE_TABLE: [(u16, f64); 323] = [
 ];
 
 impl Element {
+    /// Returns the atomic number `Z` (`1..=118`).
     pub const fn protons(&self) -> u8 {
         *self as u8
     }
@@ -550,6 +784,11 @@ impl Element {
         Some(Self::from_protons_unchecked(protons))
     }
 
+    /// Returns the [`Element`] with atomic number `protons` (`1..=118`).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `protons` is `0` or greater than `118`.
     pub const fn from_protons(protons: u8) -> Element {
         if protons == 0 || protons > Element::Og.protons() {
             panic!("Invalid number of protons for an element");
@@ -648,6 +887,7 @@ impl Element {
             .collect()
     }
 
+    /// Returns the IUPAC chemical symbol (e.g. `"H"`, `"Cs"`, `"Og"`).
     pub const fn symbol(&self) -> &'static str {
         SYMBOL[*self as usize - 1]
     }
@@ -663,6 +903,7 @@ impl Element {
         (1..=Element::Og.protons()).map(Element::from_protons)
     }
 
+    /// Returns the localized element name in `lang`.
     pub fn name(&self, lang: Lang) -> String {
         let idx = self.protons().wrapping_sub(1) as usize;
         match lang {
@@ -675,6 +916,11 @@ impl Element {
         }
     }
 
+    /// Parses an element name in the specified language `lang` (case-insensitive).
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if `x` does not match any element name in `lang`.
     pub fn from_str_lang(x: &str, lang: Lang) -> Result<Self, &str> {
         let input = x.to_lowercase();
 

@@ -78,15 +78,25 @@ pub fn air_mu_en_over_rho(energy_kev: f64) -> f64 {
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MeanEnergies {
+    /// Mean gamma-ray energy per disintegration (keV/decay).
     pub gamma_kev: f64,
+    /// Mean X-ray energy per disintegration (keV/decay).
     pub xray_kev: f64,
+    /// Mean alpha-particle energy per disintegration (keV/decay).
     pub alpha_kev: f64,
+    /// Mean beta-minus energy per disintegration (keV/decay).
     pub beta_minus_kev: f64,
+    /// Mean beta-plus energy per disintegration (keV/decay).
     pub beta_plus_kev: f64,
+    /// Mean 511 keV annihilation photon energy per disintegration (keV/decay).
     pub annihilation_kev: f64,
+    /// Mean internal-conversion electron energy per disintegration (keV/decay).
     pub conversion_electron_kev: f64,
+    /// Mean Auger electron energy per disintegration (keV/decay).
     pub auger_kev: f64,
+    /// Mean energy of other/unclassified radiations per disintegration (keV/decay).
     pub other_kev: f64,
+    /// Total mean emitted energy across all radiation types (keV/decay).
     pub total_kev: f64,
 }
 
@@ -176,10 +186,13 @@ impl<'a> NuclideRecordRef<'a> {
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct InventoryEmission {
+    /// Emitting nuclide identifier.
     pub nuclide: NuclideId,
+    /// Discrete emission energy in keV.
     pub energy_kev: f64,
     /// Instantaneous emission rate in photons/particles per second ($\text{s}^{-1}$).
     pub rate_per_sec: f64,
+    /// Radiation particle/photon category.
     pub kind: EmissionKind,
 }
 
@@ -232,8 +245,11 @@ impl DecayDb {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BinnedSpectrum {
+    /// Lower edge of the first energy bin in keV.
     pub e_min_kev: f64,
+    /// Upper edge of the last energy bin in keV.
     pub e_max_kev: f64,
+    /// Uniform width of each energy bin in keV.
     pub bin_width_kev: f64,
     /// Emission rate (or counts) in each bin `[e_min + i * bin_width, e_min + (i + 1) * bin_width)`.
     pub counts: Vec<f64>,

@@ -2,6 +2,8 @@
   Molecular mass example as an application for Nuclide
 */
 
+//! Example computing isotopic molecular weights for water (`H2O`).
+
 use nuclide::ChemElement;
 use nuclide::Nuclide;
 
