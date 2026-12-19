@@ -960,15 +960,15 @@ impl DecayDb {
                 break;
             }
             let em = &self.emissions[em_idx as usize];
-            if let Some(min_i) = filter.min_intensity_pct {
-                if em.intensity_pct.value < min_i {
-                    continue;
-                }
+            if let Some(min_i) = filter.min_intensity_pct
+                && em.intensity_pct.value < min_i
+            {
+                continue;
             }
-            if let Some(kinds) = filter.kinds {
-                if !kinds.contains(&em.kind) {
-                    continue;
-                }
+            if let Some(kinds) = filter.kinds
+                && !kinds.contains(&em.kind)
+            {
+                continue;
             }
             let nuc = &self.nuclides[nuc_idx as usize];
             out.push(EmissionMatch {

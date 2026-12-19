@@ -748,10 +748,10 @@ pub(crate) fn solve_bateman(
         m[i * n + i] = -lam;
         if let Some(outs) = edges.get(&u) {
             for &(v, frac) in outs {
-                if let Some(&j) = idx_of.get(&v) {
-                    if j > i {
-                        m[j * n + i] += lam * frac;
-                    }
+                if let Some(&j) = idx_of.get(&v)
+                    && j > i
+                {
+                    m[j * n + i] += lam * frac;
                 }
             }
         }

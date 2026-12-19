@@ -1,27 +1,40 @@
-/*!
-
-  Nuclide is a simple modeling and data library for nuclear isotopes. It is meant to be a midpoint between
-  basic periodic table libraries and advanced research software like GEANT4.
-
-  Notable capabilities of this library are listed below.
-
-  - Data on 3585 nuclides, including : Atomic mass, half-life (total and partial),  decay mode
-  - Decay modeling for all unstable nuclides with total energies and particles emitted
-  - Approximation of the mass and binding energy of theorectical nuclides
-  - Elemental data including : ionization levels, various atomic radii and electronegativity measures
-  - Hardcoded data. Unlike more advanced libraries, all data is hardcoded or computed resulting in a condensed standalone library. It is believed by the author to be the largest standalone nuclide library in any language
-  - Some multi-lingual support. Elements can be identified/named by their name in English,Spanish,French,Russian,German,and Polish
-
-  Some features that are absent by design
-
-  - Data on macroscopic properties, like melting point or abundance, are beyond the scope of this library which intends to model individual atoms.
-  - Error bounds. Introduce levels of complexity that are beyond the intention of the library. For accurate proper modeling look for more
-    specialized libraries.
-  - Data on discovery and other metainformation. Not considered useful in application.
-
-
-
-*/
+//! Standalone nuclear physics, radioactive decay, and atomic data library (`nuclide`, Rust 2024).
+//!
+//! Combines hardcoded ground-state atomic/nuclear tables (3,585 nuclides) with an optional
+//! zlib-compressed embedded evaluation database (`all.nucdb`, enabled by the default `emissions`
+//! feature) covering **4,170 nuclides** (including **787 metastable isomers**), **296,897 discrete
+//! decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields**.
+//!
+//! # Capabilities
+//!
+//! - **Evaluated nuclear & decay database ([`decay_db`])**: Isomer-aware [`NuclideId`] parsing,
+//!   1σ uncertainties via [`Uncertain`], discrete emissions (`γ`, X-ray, `α`, `β⁻`, `β⁺`, 511 keV
+//!   annihilation, conversion & Auger electrons) with $O(\log M)$ energy-window queries, typed
+//!   [`DecayModeKind`] branches, NIST NCNR thermal neutron cross sections, and IAEA fission yields.
+//! - **Decay kinetics & Monte Carlo ([`kinetics`], [`DecayRng`])**: Coupled Bateman decay-chain
+//!   solver (`DecayDb::evolve`) using Van Loan scaling-and-squaring, exact BIPM/ICRU/CODATA
+//!   [`ActivityUnit`] and [`TimeUnit`] conversions, and deterministic SplitMix64 stochastic decay.
+//! - **Radiation physics & spectroscopy ([`spectrum`])**: Mean emitted energies, decay heat,
+//!   ICRU 85a air kerma rate constants ($\Gamma_\delta$) using NIST Hubbell & Seltzer dry-air
+//!   $(\mu_{\text{en}}/\rho)_{\text{air}}$, and Gaussian-broadened [`BinnedSpectrum`] synthesis.
+//! - **Atomic & elemental properties ([`Element`], [`Nuclide`], [`ChemElement`], [`Isotope`])**:
+//!   Multilingual element names ([`Lang`]), Oganov–Tantardini / Allen / Pauling / Mulliken
+//!   electronegativities, NIST ASD ionization energies ($Z = 1\text{–}110$), electron affinities,
+//!   Pyykkö covalent radii, Rahm–Hoffmann–Ashcroft atomic/ionic radii, Batsanov van der Waals
+//!   radii, and Duflo–Zuker (DZ-10) theoretical mass predictions.
+//!
+//! # Cargo Features
+//!
+//! - `emissions` *(default)*: Embeds `all.nucdb` via `miniz_oxide` and enables `DecayDb::all()`.
+//! - `serde`: Derives `Serialize` and `Deserialize` on public data types.
+//!
+//! With `--no-default-features`, the crate has zero runtime dependencies.
+//!
+//! # Data Sources
+//!
+//! Primary evaluated datasets include **LNHB / DDEP**, **IAEA LiveChart / NNDC ENSDF**,
+//! **NUBASE2020 / AME 2020**, **NIST NCNR**, **NIST SRD 126 (XCOM)**, and **NIST SRD 78 (ASD)**.
+//! See the repository `README.md` for full bibliographic references and attribution terms.
 
 pub(crate) mod constant;
 pub mod decay;
