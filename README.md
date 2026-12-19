@@ -22,7 +22,7 @@ With `--no-default-features`, the crate has **zero dependencies** and still prov
 ### Atomic & Elemental Properties (`Element`, `Nuclide`, `ChemElement`)
 - **Periodic table & multilingual lookups**: symbols, atomic numbers, periods, IUPAC groups, natural abundance fractions (`NuclideFraction`), and element names in English, Spanish, French, German, Polish, and Russian (`Lang`).
 - **Electronegativity**: Oganov–Tantardini thermochemical [1], Allen [2], Pauling [3], and Mulliken scales.
-- **Atomic structure**: electron affinities (kJ/mol), ionization energies for all known electron configurations, Pyykkö single/double/triple covalent radii [5, 6, 7], ionic radii, and Batsanov crystalline/isolated van der Waals radii [4].
+- **Atomic structure**: electron affinities in kJ/mol [24], ionization energies for all known electron configurations up to $Z = 110$ [23], Pyykkö single/double/triple covalent radii [5, 6, 7], Rahm–Hoffmann–Ashcroft atomic/ionic radii [18], and Batsanov crystalline/isolated van der Waals radii [4].
 
 ### Nuclear & Decay Evaluation Database (`DecayDb`, `NuclideId`, `Uncertain<f64>`)
 - **Isomer-aware identifiers (`NuclideId`)**: parses `"Cs-137"`, `"Cs137"`, `"137Cs"`, `"Ba-137m"`, `"Am-242m2"`, and `ZZZAAAM` codes.
@@ -30,16 +30,16 @@ With `--no-default-features`, the crate has **zero dependencies** and still prov
 - **Discrete decay emissions & fast energy search**: $\gamma$, X-ray, $\alpha$, $\beta^-$, $\beta^+$, 511 keV annihilation, conversion electrons, and Auger electrons with $O(\log M)$ energy-window search (`emissions_in_range`, `emissions_in_window`).
 - **Typed decay branches & chain traversal**: structured `DecayModeKind` plus `decay_chain` and `decay_chain_with_isomers`.
 - **Reaction data**: 2200 m/s thermal neutron absorption & bound scattering cross sections in barns (NIST NCNR / Sears 1992 [12]) and IAEA cumulative & independent fission product yields (`Thermal`, `Fast`, `HighEnergy` 14 MeV) for `Th-232`, `U-233`, `U-235`, `U-238`, `Np-237`, `Pu-239`, `Pu-241`, and `Am-241`.
-- **Theoretical mass model**: Duflo–Zuker 10-parameter (DZ-10) mass and binding-energy prediction (`Nuclide::create`).
+- **Theoretical mass model**: Duflo–Zuker 10-parameter (DZ-10) mass and binding-energy prediction (`Nuclide::create`) [19].
 
 ### Deterministic Decay Kinetics & Monte Carlo (`kinetics`, `DecayRng`)
 - **Bateman equation solver (`DecayDb::evolve`)**: solves coupled branching decay DAGs using Van Loan (1978) scaling-and-squaring [13, 14] on the topologically sorted Metzler generator matrix, returning both instantaneous atom counts $N_i(t)$ / activities $A_i(t)$ and cumulative decays $\int_0^t A_i(\tau)\,d\tau$ without cancellation on equal half-lives or stiff chains.
 - **Unit conversions (`ActivityUnit`)**: exact BIPM/ICRU/CODATA conversions between `Bq`, `kBq`, `MBq`, `GBq`, `TBq`, `Ci`, `mCi`, `µCi`, `nCi`, `pCi`, `dpm`, atom counts, and sample mass (g).
-- **Seedable Monte Carlo decay (`DecayRng`)**: deterministic SplitMix64 PRNG for reproducible single-atom decay chains (`decay_with_rng`, `decay_time_with_rng`).
+- **Seedable Monte Carlo decay (`DecayRng`)**: deterministic SplitMix64 PRNG [20] for reproducible single-atom decay chains (`decay_with_rng`, `decay_time_with_rng`).
 
 ### Radiation Physics & Spectroscopy (`spectrum`)
 - **Mean emitted energies & decay heat**: per-radiation-type mean energy per disintegration (`mean_energies_kev`) and decay heat in W/Bq (`decay_heat_w_per_bq`).
-- **Air kerma rate constant ($\Gamma_\delta$)**: computed from NIST Hubbell & Seltzer (2004) dry-air $(\mu_{\text{en}}/\rho)_{\text{air}}$ [15, 16] in $\mu\text{Gy}\cdot\text{m}^2/(\text{h}\cdot\text{MBq})$.
+- **Air kerma rate constant ($\Gamma_\delta$)**: computed per ICRU Report 85a [21] from NIST Hubbell & Seltzer (2004) dry-air $(\mu_{\text{en}}/\rho)_{\text{air}}$ [15, 16] in $\mu\text{Gy}\cdot\text{m}^2/(\text{h}\cdot\text{MBq})$.
 - **Detector spectrum synthesis (`BinnedSpectrum`)**: aggregates inventory emission lines (`inventory_emissions`) and applies area-conserving Gaussian FWHM broadening.
 
 ## Usage
@@ -145,3 +145,16 @@ python3 scripts/build_nucdb.py
 15. Hubbell, J. H., & Seltzer, S. M. (2004). *Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients*, NIST Standard Reference Database 126.
 16. Smith, D. S., & Stabin, M. G. (2012). "Exposure rate constants and lead shielding values for over 1,100 radionuclides." *Health Physics* 102(3), 271–291.
 17. Wang, M., Huang, W. J., Kondev, F. G., Audi, G., & Naimi, S. (2021). "The AME 2020 atomic mass evaluation." *Chin. Phys. C* 45, 030003; CODATA 2018/2022 fundamental physical constants.
+18. Rahm, M., Hoffmann, R., & Ashcroft, N. W. (2016). "Atomic and Ionic Radii of Elements 1–96." *Chem. Eur. J.* 22(41), 14625–14632. doi:10.1002/chem.201602949
+19. Duflo, J., & Zuker, A. P. (1995). "Microscopic mass formulae." *Phys. Rev. C* 52, R23–R27 (10-parameter DZ-10 Fortran implementation distributed via IAEA AMDC / RIPL).
+20. Steele, G. L., Lea, D., & Flood, C. H. (2014). "Fast splittable pseudorandom number generators." *Proc. ACM SIGPLAN OOPSLA 2014*, 453–472.
+21. ICRU Report 85a (2011). *Fundamental Quantities and Units for Ionizing Radiation (Revised)*. *Journal of the ICRU* 11(1).
+22. Planck Collaboration (2020). "Planck 2018 results. VI. Cosmological parameters." *Astron. Astrophys.* 641, A6 (cosmological neutrino mass upper bound).
+23. Kramida, A., Ralchenko, Yu., Reader, J., & NIST ASD Team. *NIST Atomic Spectra Database (ASD)*, NIST Standard Reference Database 78. https://physics.nist.gov/asd (ionization energies for $Z = 1\text{–}110$, converted to kJ/mol).
+24. Andersen, T., Haugen, H. K., & Hotop, H. (1999). "Binding energies in atomic negative ions: III." *J. Phys. Chem. Ref. Data* 28(6), 1511–1533; Hotop, H., & Lineberger, W. C. (1985). *J. Phys. Chem. Ref. Data* 14(3), 731–750 (supplemented with relativistic theoretical estimates for actinides and superheavy elements).
+
+## License & Data Attribution
+
+- **Source Code**: Licensed under the **MIT License** (see [LICENSE](LICENSE)). Originally forked from [JASory/Iridium](https://github.com/JASory/Iridium) (`Copyright (c) 2023 JASory`) with subsequent extensions (`DecayDb`, `all.nucdb`, `kinetics`, `spectrum`, `DecayRng`).
+- **Rust Dependencies**: Optional `miniz_oxide` (`MIT OR Zlib OR Apache-2.0`, transitive `adler2` under `0BSD OR MIT OR Apache-2.0`) and optional `serde` (`MIT OR Apache-2.0`). Zero dependencies with `--no-default-features`.
+- **Embedded Scientific Data (`Nuclide/data/all.nucdb` & static tables)**: The MIT license applies to the Rust source code and build tooling. The compiled nuclear and atomic datasets are aggregated from public-domain and openly distributed scientific evaluations — **NIST** (SRD 78 ASD, SRD 126 XCOM, NCNR; US Government public domain), **NNDC ENSDF**, **IAEA Nuclear Data Section** (LiveChart / AMDC), **LNHB / DDEP** (Nucléide-Lara), and **AME2020 / NUBASE2020** — which carry their own scientific attribution expectations (per-nuclide DDEP/ENSDF citations are preserved inside `all.nucdb`).

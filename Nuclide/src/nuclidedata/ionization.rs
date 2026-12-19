@@ -1,3 +1,5 @@
+// Ionization energies in kJ/mol for all charge states of Z = 1..=110 (6,105 entries),
+// derived from NIST Atomic Spectra Database (ASD, NIST SRD 78, https://physics.nist.gov/asd).
 #[rustfmt::skip]
 pub(crate) static IONIZATION_ENERGIES : [f64;6105] =    [ 
  

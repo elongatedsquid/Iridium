@@ -1,4 +1,7 @@
-//kj mol
+// Electron affinities in kJ/mol (Z = 1..=118).
+// Experimental values follow Andersen, Haugen & Hotop (1999, J. Phys. Chem. Ref. Data 28, 1511)
+// and Hotop & Lineberger (1985, J. Phys. Chem. Ref. Data 14, 731); actinide/superheavy values
+// are relativistic theoretical predictions (e.g., Goidenko et al. 2003 / Eliav et al. 2015).
 
 #[rustfmt::skip]
 pub(crate) const ELECTRON_AFFINITY : [f64;118] = [
