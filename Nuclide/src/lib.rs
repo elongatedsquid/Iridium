@@ -2,8 +2,8 @@
 //!
 //! Combines hardcoded ground-state atomic/nuclear tables (3,585 nuclides) with an optional
 //! zlib-compressed embedded evaluation database (`all.nucdb`, enabled by the default `emissions`
-//! feature) covering **4,257 nuclides** (including **874 metastable isomers**), **280,078 discrete
-//! decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields**.
+//! feature) covering **1,749 nuclides** (including **539 metastable isomers**), **217,164 discrete
+//! decay emissions**, **34 thermal neutron cross sections**, and **11,871 fission product yields**.
 //!
 //! # Capabilities
 //!

@@ -1598,6 +1598,7 @@ def main() -> int:
     parser.add_argument("--ddep-nucdb", type=pathlib.Path, default=None, help="Existing NUCDB001 ddep.nucdb to preserve DDEP records from")
     parser.add_argument("--base-nucdb", type=pathlib.Path, default=None, help="Existing NUCDB002 all.nucdb to use as base (skips IAEA network fetches)")
     parser.add_argument("--ndata-dir", type=pathlib.Path, default=None, help="Directory with ndata/{ddep,ensdf,icrp107}/*.json evaluations to overlay")
+    parser.add_argument("--ndata-only", action="store_true", help="Downsize all.nucdb to include ONLY nuclides present in --ndata-dir (filtering fission yields and reverse parents accordingly)")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--skip-iaea-rads", action="store_true", help="Only build ground_states + DDEP (fast mode)")
     parser.add_argument("--sync-tables", action="store_true", help="Sync Nuclide/src/nuclidedata/{half_life,atomic_mass}.rs")
@@ -1813,6 +1814,16 @@ def main() -> int:
                 nrec.half_life_s, nrec.half_life_err_s, nrec.atomic_mass_u, nrec.atomic_mass_err_u
             )
             combined[nid] = nrec
+
+        if args.ndata_only:
+            ndata_ids = set(ndata_records.keys())
+            dropped = len(combined) - len(ndata_ids)
+            combined = {nid: rec for nid, rec in combined.items() if nid in ndata_ids}
+            fission_yields = [
+                fy for fy in fission_yields
+                if fy.parent_id in ndata_ids and fy.product_id in ndata_ids
+            ]
+            print(f"    Downsized to ndata-only: kept {len(combined)} nuclides (dropped {dropped}), {len(fission_yields):,} fission yields.", flush=True)
 
         # Clear reverse parents so populate_reverse_parents rebuilds them from updated daughters
         for rec in combined.values():

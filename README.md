@@ -4,7 +4,7 @@ A standalone, batteries-included nuclear physics, radioactive decay, and atomic 
 
 ## Overview
 
-`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **4,257 nuclides** (including **874 metastable isomers**), **280,078 discrete decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
+`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **1,749 nuclides** (including **539 metastable isomers**), **217,164 discrete decay emissions**, **34 thermal neutron cross sections**, and **11,871 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
 
 Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF** [9, 11], **ICRP Publication 107** [25], **NUBASE2020 / AME2020** [8, 17], **NIST NCNR** [12], and **NIST XCOM / Hubbell & Seltzer** [15].
 
@@ -86,7 +86,7 @@ let hits = db.emissions_in_window(
 );
 
 // Thermal neutron absorption cross section (barns) & U-235 thermal fission yield
-let b10_xs = db.get_by_name("B-10").unwrap().thermal_absorption_barns().unwrap();
+let cd113_xs = db.get_by_name("Cd-113").unwrap().thermal_absorption_barns().unwrap();
 let u235 = NuclideId::parse("U-235").unwrap();
 let cs137 = NuclideId::parse("Cs-137").unwrap();
 let fy = db
