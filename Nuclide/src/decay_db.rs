@@ -54,6 +54,8 @@ pub enum DataSource {
     Ensdf,
     /// IAEA LiveChart / NUBASE2020 ground-state evaluation (no discrete decay lines).
     Nubase,
+    /// ICRP Publication 107 (2008) nuclear decay data evaluation.
+    Icrp107,
     /// Other/future evaluation source.
     Other(u8),
 }
@@ -64,16 +66,18 @@ impl DataSource {
             0 => Self::Ddep,
             1 => Self::Ensdf,
             2 => Self::Nubase,
+            3 => Self::Icrp107,
             other => Self::Other(other),
         }
     }
 
-    /// Short canonical label for display (`"DDEP"`, `"ENSDF"`, `"NUBASE"`, `"Other"`).
+    /// Short canonical label for display (`"DDEP"`, `"ENSDF"`, `"NUBASE"`, `"ICRP107"`, `"Other"`).
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ddep => "DDEP",
             Self::Ensdf => "ENSDF",
             Self::Nubase => "NUBASE",
+            Self::Icrp107 => "ICRP107",
             Self::Other(_) => "Other",
         }
     }
@@ -1235,6 +1239,13 @@ mod tests {
             .emissions()
             .any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
 
+        // ICRP-107 evaluation present (e.g. Ag-109m 88.03 keV IT gamma)
+        let ag109m = db.get_by_name("Ag-109m").expect("Ag-109m present");
+        assert_eq!(ag109m.source(), DataSource::Icrp107);
+        assert!(ag109m
+            .emissions()
+            .any(|e| e.kind == EmissionKind::Gamma && (e.energy_kev.value - 88.0336).abs() < 0.05));
+
         // Co-60 spin-parity and U-235 natural abundance (~0.7204%)
         let co60 = db.get_by_name("Co-60").expect("Co-60 present");
         assert_eq!(co60.spin_parity(), "5+");
@@ -1516,6 +1527,7 @@ mod tests {
         assert_eq!(DataSource::Ddep.to_string(), "DDEP");
         assert_eq!(DataSource::Ensdf.to_string(), "ENSDF");
         assert_eq!(DataSource::Nubase.to_string(), "NUBASE");
+        assert_eq!(DataSource::Icrp107.to_string(), "ICRP107");
         assert_eq!(DecayModeKind::BetaMinus.to_string(), "β⁻");
 
         let db = DecayDb::all();

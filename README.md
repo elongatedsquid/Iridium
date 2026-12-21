@@ -4,9 +4,9 @@ A standalone, batteries-included nuclear physics, radioactive decay, and atomic 
 
 ## Overview
 
-`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **4,170 nuclides** (including **787 metastable isomers**), **296,897 discrete decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
+`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **4,257 nuclides** (including **874 metastable isomers**), **280,078 discrete decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
 
-Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF** [9, 11], **NUBASE2020 / AME2020** [8, 17], **NIST NCNR** [12], and **NIST XCOM / Hubbell & Seltzer** [15].
+Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF** [9, 11], **ICRP Publication 107** [25], **NUBASE2020 / AME2020** [8, 17], **NIST NCNR** [12], and **NIST XCOM / Hubbell & Seltzer** [15].
 
 ## Cargo Features
 
@@ -152,6 +152,7 @@ python3 scripts/build_nucdb.py
 22. Planck Collaboration (2020). "Planck 2018 results. VI. Cosmological parameters." *Astron. Astrophys.* 641, A6 (cosmological neutrino mass upper bound).
 23. Kramida, A., Ralchenko, Yu., Reader, J., & NIST ASD Team. *NIST Atomic Spectra Database (ASD)*, NIST Standard Reference Database 78. https://physics.nist.gov/asd (ionization energies for $Z = 1\text{–}110$, converted to kJ/mol).
 24. Andersen, T., Haugen, H. K., & Hotop, H. (1999). "Binding energies in atomic negative ions: III." *J. Phys. Chem. Ref. Data* 28(6), 1511–1533; Hotop, H., & Lineberger, W. C. (1985). *J. Phys. Chem. Ref. Data* 14(3), 731–750 (supplemented with relativistic theoretical estimates for actinides and superheavy elements).
+25. Endo, A., & Eckerman, K. F. (2008). *ICRP Publication 107: Nuclear Decay Data for Dosimetric Calculations*. *Annals of the ICRP* 38(3).
 
 ## License & Data Attribution
 

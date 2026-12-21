@@ -2,7 +2,7 @@
 //!
 //! Combines hardcoded ground-state atomic/nuclear tables (3,585 nuclides) with an optional
 //! zlib-compressed embedded evaluation database (`all.nucdb`, enabled by the default `emissions`
-//! feature) covering **4,170 nuclides** (including **787 metastable isomers**), **296,897 discrete
+//! feature) covering **4,257 nuclides** (including **874 metastable isomers**), **280,078 discrete
 //! decay emissions**, **292 thermal neutron cross sections**, and **36,346 fission product yields**.
 //!
 //! # Capabilities
@@ -33,7 +33,8 @@
 //! # Data Sources
 //!
 //! Primary evaluated datasets include **LNHB / DDEP**, **IAEA LiveChart / NNDC ENSDF**,
-//! **NUBASE2020 / AME 2020**, **NIST NCNR**, **NIST SRD 126 (XCOM)**, and **NIST SRD 78 (ASD)**.
+//! **ICRP Publication 107**, **NUBASE2020 / AME 2020**, **NIST NCNR**, **NIST SRD 126 (XCOM)**,
+//! and **NIST SRD 78 (ASD)**.
 //! See the repository `README.md` for full bibliographic references and attribution terms.
 
 pub(crate) mod constant;
