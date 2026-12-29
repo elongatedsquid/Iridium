@@ -9,8 +9,9 @@
 //!   *Health Phys.* 102(3), 271–291 (2012)):
 //!   $$\Gamma_\delta = \frac{10^{12} \cdot 3600 \cdot e_{\text{keV}} \cdot 0.1}{4\pi}
 //!   \sum_{E_i \ge \delta} \frac{I_i}{100} \, E_i \, \left(\frac{\mu_{\text{en}}}{\rho}\right)_{\text{air}}(E_i)$$
-//!   in $\mu\text{Gy}\cdot\text{m}^2 / (\text{h}\cdot\text{MBq})$, using NIST Hubbell & Seltzer (2004)
-//!   dry-air mass energy-absorption coefficients $(\mu_{\text{en}}/\rho)_{\text{air}}$ (10 keV – 10 MeV).
+//!   in $\mu\text{Gy}\cdot\text{m}^2 / (\text{h}\cdot\text{MBq})$, using dry-air mass energy-absorption
+//!   coefficients $(\mu_{\text{en}}/\rho)_{\text{air}}$ (10 keV – 10 MeV) computed from the ENDF/B-VIII.0
+//!   Photo-Atomic Sublibrary (LLNL EPDL97) and PNNL-15870 dry air.
 //! - **Gaussian detector broadening**: $\sigma = \text{FWHM} / (2\sqrt{2\ln 2})$, integrated analytically
 //!   over each bin $[E_{\text{lo}}, E_{\text{hi}}]$ via $\operatorname{erf}$ (Abramowitz & Stegun 1964,
 //!   Eq. 7.1.26, $|\epsilon| \le 1.5 \times 10^{-7}$) so total peak area is conserved.
@@ -25,36 +26,38 @@ pub const JOULES_PER_KEV: f64 = 1.602_176_634e-16;
 /// $2\sqrt{2\ln 2}$ relating Gaussian FWHM to standard deviation $\sigma = \text{FWHM} / 2.354820045\dots$.
 const FWHM_TO_SIGMA: f64 = 2.354_820_045_030_949_3;
 
-/// NIST Hubbell & Seltzer (2004) dry air mass energy-absorption coefficients
-/// `(energy_kev, mu_en_over_rho_cm2_per_g)` from 10 keV to 10 MeV.
-/// Source: NIST Standard Reference Database 126 (Tables of X-Ray Mass Attenuation Coefficients
-/// and Mass Energy-Absorption Coefficients, Dry Air near sea level).
+/// Dry-air mass energy-absorption coefficients `(energy_kev, mu_en_over_rho_cm2_per_g)`
+/// from 10 keV to 10 MeV.
+///
+/// Computed from the ENDF/B-VIII.0 Photo-Atomic & Atomic Relaxation Sublibraries
+/// (LLNL EPDL97 / EADL, IAEA-NDS-224/225), exact Klein–Nishina Compton energy-transfer
+/// fractions, and PNNL-15870 dry-air composition near sea level.
 const AIR_MU_EN_RHO: [(f64, f64); 25] = [
-    (10.0, 4.742),
-    (15.0, 1.334),
-    (20.0, 0.5389),
-    (30.0, 0.1537),
-    (40.0, 0.06833),
-    (50.0, 0.04098),
-    (60.0, 0.03041),
-    (80.0, 0.02407),
-    (100.0, 0.02325),
-    (150.0, 0.02496),
-    (200.0, 0.02672),
-    (300.0, 0.02872),
-    (400.0, 0.02949),
-    (500.0, 0.02966),
-    (600.0, 0.02953),
-    (800.0, 0.02882),
-    (1_000.0, 0.02789),
-    (1_250.0, 0.02666),
-    (1_500.0, 0.02547),
-    (2_000.0, 0.02345),
-    (3_000.0, 0.02057),
-    (4_000.0, 0.01870),
-    (5_000.0, 0.01740),
-    (6_000.0, 0.01647),
-    (10_000.0, 0.01450),
+    (10.0, 4.7403),
+    (15.0, 1.3332),
+    (20.0, 0.53823),
+    (30.0, 0.15315),
+    (40.0, 0.067817),
+    (50.0, 0.040524),
+    (60.0, 0.029988),
+    (80.0, 0.023737),
+    (100.0, 0.022987),
+    (150.0, 0.024768),
+    (200.0, 0.02661),
+    (300.0, 0.028647),
+    (400.0, 0.02936),
+    (500.0, 0.029518),
+    (600.0, 0.029346),
+    (800.0, 0.028594),
+    (1_000.0, 0.027597),
+    (1_250.0, 0.026281),
+    (1_500.0, 0.02502),
+    (2_000.0, 0.022882),
+    (3_000.0, 0.019788),
+    (4_000.0, 0.017757),
+    (5_000.0, 0.016324),
+    (6_000.0, 0.015266),
+    (10_000.0, 0.012887),
 ];
 
 /// Log-log interpolated dry-air mass energy-absorption coefficient $(\mu_{\text{en}}/\rho)_{\text{air}}$

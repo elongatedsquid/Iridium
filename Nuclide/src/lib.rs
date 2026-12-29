@@ -15,11 +15,11 @@
 //!   solver (`DecayDb::evolve`) using Van Loan scaling-and-squaring, exact BIPM/ICRU/CODATA
 //!   [`ActivityUnit`] and [`TimeUnit`] conversions, and deterministic SplitMix64 stochastic decay.
 //! - **Radiation physics & spectroscopy ([`spectrum`])**: Mean emitted energies, decay heat,
-//!   ICRU 85a air kerma rate constants ($\Gamma_\delta$) using NIST Hubbell & Seltzer dry-air
+//!   ICRU 85a air kerma rate constants ($\Gamma_\delta$) using ENDF/B-VIII.0 photo-atomic dry-air
 //!   $(\mu_{\text{en}}/\rho)_{\text{air}}$, and Gaussian-broadened [`BinnedSpectrum`] synthesis.
 //! - **Atomic & elemental properties ([`Element`], [`Nuclide`], [`ChemElement`], [`Isotope`])**:
 //!   Multilingual element names ([`Lang`]), Oganov–Tantardini / Allen / Pauling / Mulliken
-//!   electronegativities, NIST ASD ionization energies ($Z = 1\text{–}110$), electron affinities,
+//!   electronegativities, LLNL EADL first-ionization energies ($Z = 1\text{–}100$), electron affinities,
 //!   Pyykkö covalent radii, Rahm–Hoffmann–Ashcroft atomic/ionic radii, Batsanov van der Waals
 //!   radii, and Duflo–Zuker (DZ-10) theoretical mass predictions.
 //!
@@ -32,9 +32,9 @@
 //!
 //! # Data Sources
 //!
-//! Primary evaluated datasets include **LNHB / DDEP**, **IAEA LiveChart / NNDC ENSDF**,
-//! **ICRP Publication 107**, **NUBASE2020 / AME 2020**, **NIST NCNR**, **NIST SRD 126 (XCOM)**,
-//! and **NIST SRD 78 (ASD)**.
+//! Primary evaluated datasets include **LNHB / DDEP** (CC BY 4.0 / open metrological evaluations),
+//! **IAEA LiveChart / NNDC ENSDF**, **NUBASE2020 / AME 2020**, **ENDF/B-VIII.0 Photo-Atomic &
+//! Atomic Relaxation (LLNL EPDL97 / EADL)**, and **Sears (1992)** thermal neutron cross sections.
 //! See the repository `README.md` for full bibliographic references and attribution terms.
 
 pub(crate) mod constant;

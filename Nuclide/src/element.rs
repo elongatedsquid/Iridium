@@ -1,7 +1,7 @@
 use crate::nuclidedata::{
     elemental::*,
     index::{SYMBOL, SYMBOL_INDEX},
-    ionization::IONIZATION_ENERGIES,
+    ionization::FIRST_IONIZATION_KJ_MOL,
     lang::*,
 };
 use crate::traits::ChemElement;
@@ -153,7 +153,7 @@ impl ChemElement for NuclideFraction {
 ///   use nuclide::{Element, ChemElement};
 ///    let lithium = Element::Li;
 ///    let am = lithium.am();
-///    let ionization_lvl2 = lithium.ionization_energies(2).unwrap();
+///    let ionization_lvl1 = lithium.ionization_energies(1).unwrap();
 /// ```
 ///
 #[rustfmt::skip]
@@ -974,13 +974,11 @@ impl ChemElement for Element {
     }
 
     fn ionization_energies(&self, level: usize) -> Option<f64> {
-        let z = self.atomic_num();
-
-        if z > 110 || level == 0 || level > z as usize {
+        let z = self.atomic_num() as usize;
+        if level != 1 || z == 0 || z > FIRST_IONIZATION_KJ_MOL.len() {
             return None;
         }
-
-        Some(IONIZATION_ENERGIES[((((z * (z + 1)) >> 1) - z) + level as u64 - 1) as usize])
+        FIRST_IONIZATION_KJ_MOL.get(z - 1).copied()
     }
 
     fn electronegativity(&self) -> f64 {

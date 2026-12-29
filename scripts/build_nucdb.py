@@ -62,7 +62,6 @@ SYM_TO_Z = {s.lower(): i + 1 for i, s in enumerate(SYMBOLS)}
 SRC_DDEP = 0
 SRC_ENSDF = 1
 SRC_NUBASE = 2
-SRC_ICRP107 = 3
 
 # EmissionKind enum values (must match Rust `EmissionKind`)
 EM_GAMMA = 0
@@ -708,14 +707,11 @@ def load_full_nucdb(path: pathlib.Path) -> tuple[dict[int, NuclideRec], list[Fis
 
 
 def load_ndata_records(ndata_dir: pathlib.Path) -> tuple[dict[int, NuclideRec], dict[int, set[str]]]:
-    """Load schema_version 1 JSON nuclide records from `ndata/{ddep,ensdf,icrp107}/*.json`.
+    """Load schema_version 1 JSON nuclide records from `ndata/{ddep,ensdf}/*.json`.
 
-    Returns `(records_by_id, provides_by_id)` where `provides_by_id` records the `source.provides`
-    set for each nuclide (used to decide whether to supplement DDEP records with charged-particle
-    emissions from ENSDF/IAEA).
+    ICRP-107 is intentionally excluded due to non-commercial redistribution restrictions.
     """
     sub_sources = (
-        ("icrp107", SRC_ICRP107, "ICRP-107"),
         ("ensdf", SRC_ENSDF, "IAEA/ENSDF"),
         ("ddep", SRC_DDEP, "LNHB/DDEP"),
     )

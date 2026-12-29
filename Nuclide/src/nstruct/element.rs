@@ -1,7 +1,7 @@
 use crate::nstruct::core::Nuclide;
 use crate::nuclidedata::atomic_mass::ATOMIC_MASS;
 use crate::nuclidedata::elemental::*;
-use crate::nuclidedata::ionization::IONIZATION_ENERGIES;
+use crate::nuclidedata::ionization::FIRST_IONIZATION_KJ_MOL;
 use crate::traits::ChemElement;
 
 use crate::nuclidedata::index::SYMBOL_INDEX;
@@ -21,16 +21,11 @@ impl ChemElement for Nuclide {
     }
 
     fn ionization_energies(&self, level: usize) -> Option<f64> {
-        if self.atomic_num() > 110 || level == 0 || level > self.atomic_num() as usize {
+        let z = self.atomic_num() as usize;
+        if level != 1 || z == 0 || z > FIRST_IONIZATION_KJ_MOL.len() {
             return None;
         }
-
-        Some(
-            IONIZATION_ENERGIES[((((self.atomic_num() * (self.atomic_num() + 1)) >> 1)
-                - self.atomic_num())
-                + level as u64
-                - 1) as usize],
-        )
+        FIRST_IONIZATION_KJ_MOL.get(z - 1).copied()
     }
 
     fn electronegativity(&self) -> f64 {
