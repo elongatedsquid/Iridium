@@ -26,6 +26,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 import zlib
 from dataclasses import dataclass, field
 
@@ -1053,6 +1054,72 @@ def load_iaea_fission_yields(cache_dir: pathlib.Path) -> list[FissionYieldRec]:
     return out
 
 
+def parse_endf6_float(field: str) -> float:
+    s = field.strip()
+    if not s:
+        return 0.0
+    for idx in range(1, len(s)):
+        if s[idx] in "+-" and s[idx - 1] not in "eEdD":
+            return float(s[:idx].replace("D", "e").replace("d", "e") + "e" + s[idx:])
+    return float(s.replace("D", "e").replace("d", "e"))
+
+
+def load_endf_sfy_zip(
+    sfy_zip: pathlib.Path,
+    allowed_nuclide_ids: set[int] | None = None,
+) -> list[FissionYieldRec]:
+    """Load ENDF/B-VIII.0 Spontaneous Fission Yields (`MF=8, MT=454` Independent and
+    `MF=8, MT=459` Cumulative) from `ENDF-B-VIII.0_sfy.zip`.
+    """
+    out: list[FissionYieldRec] = []
+    seen: set[tuple[int, int, int, int]] = set()
+    with zipfile.ZipFile(sfy_zip) as zf:
+        for name in sorted(zf.namelist()):
+            if not name.endswith(".endf") or "sfy-" not in name:
+                continue
+            txt = zf.read(name).decode("latin1")
+            for mt_code, fy_kind in ((" 8454", FY_INDEPENDENT), (" 8459", FY_CUMULATIVE)):
+                rows = [line for line in txt.splitlines() if len(line) >= 75 and line[70:75] == mt_code]
+                if len(rows) < 3:
+                    continue
+                za_parent = int(round(parse_endf6_float(rows[0][0:11])))
+                zp, ap = za_parent // 1000, za_parent % 1000
+                if not (1 <= zp <= 118 and ap >= zp):
+                    continue
+                parent_id = pack_nuclide_id(zp, ap, 0)
+                if allowed_nuclide_ids is not None and parent_id not in allowed_nuclide_ids:
+                    continue
+                nfp = int(rows[1][55:66])
+                floats: list[float] = []
+                for line in rows[2:]:
+                    for col in range(0, 66, 11):
+                        if len(floats) >= 4 * nfp:
+                            break
+                        chunk = line[col : col + 11]
+                        if chunk.strip():
+                            floats.append(parse_endf6_float(chunk))
+                for idx in range(0, min(len(floats), 4 * nfp) - 3, 4):
+                    zafp = int(round(floats[idx]))
+                    fps = int(round(floats[idx + 1]))
+                    yld = floats[idx + 2]
+                    dy = clean_unc(floats[idx + 3])
+                    if not (math.isfinite(yld) and yld >= 1e-12):
+                        continue
+                    zd, ad = zafp // 1000, zafp % 1000
+                    if not (1 <= zd <= 118 and ad >= zd and 0 <= fps <= 255):
+                        continue
+                    product_id = pack_nuclide_id(zd, ad, fps)
+                    if allowed_nuclide_ids is not None and product_id not in allowed_nuclide_ids:
+                        continue
+                    key = (parent_id, fy_kind, SPEC_SPONTANEOUS, product_id)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.append(FissionYieldRec(parent_id, product_id, fy_kind, SPEC_SPONTANEOUS, yld, dy))
+    out.sort(key=lambda r: (r.parent_id, r.kind, r.spectrum, r.product_id))
+    return out
+
+
 def parse_iaea_decay_rads(
     z: int,
     a: int,
@@ -1595,6 +1662,7 @@ def main() -> int:
     parser.add_argument("--base-nucdb", type=pathlib.Path, default=None, help="Existing NUCDB002 all.nucdb to use as base (skips IAEA network fetches)")
     parser.add_argument("--ndata-dir", type=pathlib.Path, default=None, help="Directory with ndata/{ddep,ensdf,icrp107}/*.json evaluations to overlay")
     parser.add_argument("--ndata-only", action="store_true", help="Downsize all.nucdb to include ONLY nuclides present in --ndata-dir (filtering fission yields and reverse parents accordingly)")
+    parser.add_argument("--endf-sfy-zip", type=pathlib.Path, default=None, help="Path to ENDF-B-VIII.0_sfy.zip to embed spontaneous fission product yields")
     parser.add_argument("--workers", type=int, default=16)
     parser.add_argument("--skip-iaea-rads", action="store_true", help="Only build ground_states + DDEP (fast mode)")
     parser.add_argument("--sync-tables", action="store_true", help="Sync Nuclide/src/nuclidedata/{half_life,atomic_mass}.rs")
@@ -1827,6 +1895,13 @@ def main() -> int:
         print(f"    Overlaid {len(ndata_records)} ndata nuclides ({replaced} replaced, {added} added).", flush=True)
 
     populate_reverse_parents(combined)
+
+    if args.endf_sfy_zip is not None:
+        sfy_recs = load_endf_sfy_zip(args.endf_sfy_zip, set(combined.keys()))
+        fission_yields = [fy for fy in fission_yields if fy.spectrum != SPEC_SPONTANEOUS]
+        fission_yields.extend(sfy_recs)
+        fission_yields.sort(key=lambda r: (r.parent_id, r.kind, r.spectrum, r.product_id))
+        print(f"    Embedded {len(sfy_recs):,} ENDF/B-VIII.0 spontaneous fission yields.", flush=True)
 
     print("5/5 Serializing unified all.nucdb (NUCDB002)...", flush=True)
     all_blob = serialize_nucdb(combined, fission_yields)

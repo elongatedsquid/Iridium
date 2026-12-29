@@ -4,16 +4,22 @@ A standalone, batteries-included nuclear physics, radioactive decay, and atomic 
 
 ## Overview
 
-`nuclide` (`v0.3.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **1,749 nuclides** (including **539 metastable isomers**), **217,164 discrete decay emissions**, **34 thermal neutron cross sections**, and **11,871 fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
+`nuclide` (`v0.4.0`, located in [`Nuclide/`](Nuclide)) combines hardcoded ground-state atomic/nuclear tables with feature-gated radiation-physics catalogs and a compact, zlib-compressed embedded evaluation database (`all.nucdb`, format `NUCDB002`) covering **1,749 nuclides** (including **539 metastable isomers**), **215,370 discrete decay emissions**, **34 thermal neutron cross sections**, and **18,798 neutron-induced and spontaneous fission product yields** — with zero mandatory runtime dependencies (only optional `miniz_oxide` and `serde`).
 
-Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF** [9, 11], **NUBASE2020 / AME2020** [8, 17], **Sears (1992)** thermal neutron cross sections [12], and **ENDF/B-VIII.0 Photo-Atomic & Atomic Relaxation (LLNL EPDL97 / EADL)** [15, 23].
+Primary evaluated data sources include **LNHB/DDEP** [10], **IAEA LiveChart / ENSDF / PGAA** [9, 11], **NUBASE2020 / AME2020** [8, 17], **Sears (1992)** thermal neutron cross sections [12], **PNNL-15870** material compositions, **ANSI/ANS-6.1.1 / ICRP-74 / ANSI/ANS-6.4.3** dosimetry & G-P buildup tables, and **ENDF/B-VIII.0 Photo-Atomic, Atomic Relaxation & Spontaneous Fission Yields** [15, 23].
 
 ## Cargo Features
 
 | Feature | Default | Description |
 | --- | --- | --- |
+| `spectroscopy` | **Yes** | Umbrella feature enabling `emissions`, `photoatomic`, `materials`, `xrays`, `reactions`, and `dosimetry`. |
 | `emissions` | **Yes** | Embeds `Nuclide/data/all.nucdb` (`NUCDB002`) via `miniz_oxide` and enables `DecayDb::all()`. |
-| `serde` | No | Derives `Serialize` / `Deserialize` for public types (`Nuclide`, `NuclideId`, `Element`, `Uncertain`, `Inventory`, `BinnedSpectrum`, etc.). |
+| `photoatomic` | **Yes** | ENDF/B-VIII.0 (`Z = 1..=98`, `1..=20,000 keV`) photon mass-attenuation tables (`photoatomic`). |
+| `materials` | **Yes** | Formula parser, Bragg mixture rule, PNNL-15870 shielding media, and detector crystal materials (`materials`). |
+| `xrays` | **Yes** | Periodic-table (`Z = 6..=98`) K- and L-shell fluorescence X-rays from ENDF/B-VIII.0 EADL (`xrays`). |
+| `reactions` | **Yes** | IAEA PGAA `(n,γ)`, `(n,n')`, `(α,n)`, `(α,p)` reaction gammas and SF neutron multiplicity/Watt spectra (`reactions`). |
+| `dosimetry` | **Yes** | ANSI/ANS-6.1.1 AP dose, ICRP-74 `H*(10)`, neutron dose/removal, and ANSI/ANS-6.4.3 G-P buildup factors (`dosimetry`). |
+| `serde` | No | Derives `Serialize` / `Deserialize` for public types. |
 
 With `--no-default-features`, the crate has **zero dependencies** and still provides all 3,585 ground-state nuclides, elemental/periodic-table data, `NuclideId`, `Uncertain<f64>`, `DecayRng`, `ActivityUnit`, and `BinnedSpectrum`.
 

@@ -1518,5 +1518,26 @@ mod tests {
         let hits = db.emissions_in_window(661.66, 1.0, EmissionFilter::photons());
         assert!(hits.iter().all(|h| h.emission.kind.is_photon()));
         assert!(hits.iter().any(|h| h.nuclide == cs137.id()));
+
+        let cf252_id = NuclideId::parse("Cf-252").unwrap();
+        let sf_yields = db.fission_yields(
+            cf252_id,
+            FissionYieldKind::Cumulative,
+            NeutronSpectrum::Spontaneous,
+        );
+        assert!(
+            sf_yields.len() > 200,
+            "expected Cf-252 spontaneous fission yields, got {}",
+            sf_yields.len()
+        );
+        let cs137_sf = db
+            .fission_yield(
+                cf252_id,
+                cs137.id(),
+                FissionYieldKind::Cumulative,
+                NeutronSpectrum::Spontaneous,
+            )
+            .unwrap();
+        assert!((0.05..=0.07).contains(&cs137_sf.value), "Cf-252 -> Cs-137 SF yield={}", cs137_sf.value);
     }
 }
