@@ -404,25 +404,26 @@ mod tests {
         );
         assert!(me_co60.decay_heat_w_per_bq() > 4e-13);
 
-        // Cs-137 (includes Ba-137m 661.7 keV gamma in DDEP): Γ_20 ≈ 0.078 uGy·m²/(h·MBq)
-        let cs137 = db.get_by_name("Cs-137").unwrap();
-        let gamma_cs137 = cs137.gamma_constant();
+        // Cs-137 in secular equilibrium with Ba-137m (94.7% branch): Γ_20 ≈ 0.078 uGy·m²/(h·MBq)
+        let ba137m = db.get_by_name("Ba-137m").unwrap();
+        let gamma_cs137_eq = 0.947 * ba137m.gamma_constant();
         assert!(
-            (gamma_cs137 - 0.078).abs() < 0.005,
-            "Cs-137 gamma constant = {gamma_cs137}, expected ≈ 0.078"
+            (gamma_cs137_eq - 0.078).abs() < 0.005,
+            "Cs-137/Ba-137m equilibrium gamma constant = {gamma_cs137_eq}, expected ≈ 0.078"
         );
 
-        // Inventory emission aggregation: 1 MBq Cs-137 -> ~850,100 photons/s at 661.66 keV
+        // Inventory emission aggregation: 1 MBq Cs-137 aged 1 h -> ~851,000 photons/s at 661.66 keV
         let cs_id = NuclideId::parse("Cs-137").unwrap();
-        let inv = Inventory::new().with_activity_bq(db, cs_id, 1e6).unwrap();
+        let inv0 = Inventory::new().with_activity_bq(db, cs_id, 1e6).unwrap();
+        let aged = db.evolve(&inv0, 3_600.0, crate::kinetics::EvolveOptions::default());
         let lines = db.inventory_emissions(
-            &inv,
+            &aged.inventory,
             EmissionFilter {
                 min_intensity_pct: Some(50.0),
                 kinds: Some(&[EmissionKind::Gamma]),
             },
         );
         assert_eq!(lines.len(), 1);
-        assert!((lines[0].rate_per_sec - 850_100.0).abs() < 2_000.0);
+        assert!((lines[0].rate_per_sec - 851_000.0).abs() < 2_500.0);
     }
 }

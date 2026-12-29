@@ -1424,8 +1424,136 @@ def parse_iaea_decay_rads(
     return out
 
 
+def apply_evaluated_isomer_branches(records: dict[int, NuclideRec]) -> None:
+    """Fix ground-state-only decay links for isomer-feeding parents and unfold
+    any metastable daughter emissions that DDEP pre-baked onto the parent.
+
+    Ensures dynamic Bateman evolution (`DecayDb::evolve`) and decay-chain graphs
+    model metastable daughter ingrowth accurately without double-counting photons.
+    """
+
+    def set_branches(parent_name: str, specs: list[tuple[str, float, str]]) -> NuclideRec | None:
+        pid = parse_nuclide_name(parent_name)
+        rec = records.get(pid) if pid is not None else None
+        if rec is None:
+            return None
+        new_branches: list[BranchRec] = []
+        for d_name, br_pct, mode in specs:
+            did = parse_nuclide_name(d_name)
+            if did is not None and did in records:
+                new_branches.append(BranchRec(daughter_id=did, branching_pct=br_pct, mode=mode))
+        if new_branches:
+            rec.daughters = new_branches
+        return rec
+
+    # 1. Cs-137 -> Ba-137m (94.7% B-) + Ba-137 (5.3% B-).
+    # Cs-137 itself is a pure beta- emitter; move Ba-137m IT CE/Auger lines onto Ba-137m
+    # (rescaled by 1 / 0.947 per Ba-137m decay) and remove folded Ba-137m photons from Cs-137.
+    cs137 = set_branches("Cs-137", [("Ba-137m", 94.7, "B-"), ("Ba-137", 5.3, "B-")])
+    ba137m_id = parse_nuclide_name("Ba-137m")
+    ba137m = records.get(ba137m_id) if ba137m_id is not None else None
+    if cs137 is not None and ba137m is not None:
+        ba_seen = {
+            (round(em.energy_kev, 4), round(em.intensity_pct, 6), em.kind, em.origin)
+            for em in ba137m.emissions
+        }
+        for em in cs137.emissions:
+            if em.kind in (EM_CONVERSION_ELECTRON, EM_AUGER):
+                scaled_i = em.intensity_pct / 0.947
+                scaled_err = (em.intensity_err_pct / 0.947) if math.isfinite(em.intensity_err_pct) else math.nan
+                key = (round(em.energy_kev, 4), round(scaled_i, 6), em.kind, em.origin)
+                if key not in ba_seen:
+                    ba_seen.add(key)
+                    ba137m.emissions.append(
+                        EmissionRec(em.energy_kev, em.energy_err_kev, scaled_i, scaled_err, em.kind, em.origin)
+                    )
+        ba137m.emissions.sort(key=lambda x: x.energy_kev)
+        cs137.emissions = [em for em in cs137.emissions if em.kind == EM_BETA_MINUS]
+
+    # 2. Parents whose prompt photon tables in DDEP/ENSDF do NOT fold the isomer's photons,
+    #    but whose decay branch target omitted the metastable isomer.
+    set_branches("Th-234", [("Pa-234m", 100.0, "B-")])
+    set_branches("I-135", [("Xe-135m", 16.5, "B-"), ("Xe-135", 83.5, "B-")])
+    set_branches("Ce-144", [("Pr-144m", 1.78, "B-"), ("Pr-144", 98.22, "B-")])
+
+    # 3. Parents where DDEP folded specific metastable IT gamma lines onto the parent.
+    zr95 = set_branches("Zr-95", [("Nb-95m", 1.08, "B-"), ("Nb-95", 98.92, "B-")])
+    if zr95 is not None:
+        zr95.emissions = [
+            em for em in zr95.emissions if not (em.kind == EM_GAMMA and abs(em.energy_kev - 235.69) < 0.1)
+        ]
+
+    mo99 = set_branches("Mo-99", [("Tc-99m", 87.6, "B-"), ("Tc-99", 12.4, "B-")])
+    tc99m_id = parse_nuclide_name("Tc-99m")
+    tc99m = records.get(tc99m_id) if tc99m_id is not None else None
+    if mo99 is not None:
+        unfolded_mo99: list[EmissionRec] = []
+        for em in mo99.emissions:
+            if em.kind == EM_GAMMA and abs(em.energy_kev - 140.511) < 0.05:
+                # Replace transient-equilibrium folded 89.6% with prompt Mo-99 direct feeding (4.72%)
+                unfolded_mo99.append(EmissionRec(em.energy_kev, em.energy_err_kev, 4.72, 0.25, em.kind, em.origin))
+            elif em.kind == EM_GAMMA and abs(em.energy_kev - 142.68) < 0.05:
+                continue
+            elif em.kind == EM_XRAY and tc99m is not None:
+                # Subtract transient-equilibrium Tc-99m X-ray contribution (ratio = 0.876 * T1/(T1 - T2) = 0.9638)
+                tc_x = next(
+                    (tx.intensity_pct for tx in tc99m.emissions if tx.kind == EM_XRAY and abs(tx.energy_kev - em.energy_kev) < 0.05),
+                    0.0,
+                )
+                rem = em.intensity_pct - 0.9638 * tc_x
+                if rem > 0.02:
+                    unfolded_mo99.append(EmissionRec(em.energy_kev, em.energy_err_kev, rem, em.intensity_err_pct, em.kind, em.origin))
+            else:
+                unfolded_mo99.append(em)
+        mo99.emissions = unfolded_mo99
+
+    cd109 = set_branches("Cd-109", [("Ag-109m", 100.0, "EC")])
+    if cd109 is not None:
+        cd109.emissions = [
+            em for em in cd109.emissions if not (em.kind == EM_GAMMA and abs(em.energy_kev - 88.03) < 0.1)
+        ]
+
+    pd109 = set_branches("Pd-109", [("Ag-109m", 100.0, "B-")])
+    if pd109 is not None:
+        pd109.emissions = [
+            em for em in pd109.emissions if not (em.kind == EM_GAMMA and abs(em.energy_kev - 88.03) < 0.1)
+        ]
+
+    sn113 = set_branches("Sn-113", [("In-113m", 100.0, "EC")])
+    in113m_id = parse_nuclide_name("In-113m")
+    in113m = records.get(in113m_id) if in113m_id is not None else None
+    if sn113 is not None:
+        unfolded_sn113: list[EmissionRec] = []
+        for em in sn113.emissions:
+            if em.kind == EM_GAMMA and abs(em.energy_kev - 391.70) < 0.1:
+                continue
+            if em.kind == EM_XRAY and in113m is not None:
+                in_x = next(
+                    (ix.intensity_pct for ix in in113m.emissions if ix.kind == EM_XRAY and abs(ix.energy_kev - em.energy_kev) < 0.06),
+                    0.0,
+                )
+                rem = em.intensity_pct - in_x
+                if rem > 0.02:
+                    unfolded_sn113.append(EmissionRec(em.energy_kev, em.energy_err_kev, rem, em.intensity_err_pct, em.kind, em.origin))
+            else:
+                unfolded_sn113.append(em)
+        sn113.emissions = unfolded_sn113
+
+    zr89 = set_branches("Zr-89", [("Y-89m", 99.13, "B+EC"), ("Y-89", 0.87, "B+EC")])
+    if zr89 is not None:
+        zr89.emissions = [
+            em for em in zr89.emissions if not (em.kind == EM_GAMMA and abs(em.energy_kev - 908.97) < 0.1)
+        ]
+
+    fe52 = set_branches("Fe-52", [("Mn-52m", 100.0, "B+EC")])
+    if fe52 is not None:
+        fe52.emissions = [
+            em for em in fe52.emissions if not (em.kind == EM_GAMMA and abs(em.energy_kev - 377.75) < 0.1)
+        ]
+
+
 def populate_reverse_parents(records: dict[int, NuclideRec]) -> None:
-    """Fill `parents` for any nuclide that doesn't already have explicit parents."""
+    """Rebuild `parents` for every nuclide from all directed `daughters` links."""
     parent_map: dict[int, dict[int, float]] = {}
     for nid, rec in records.items():
         for br in rec.daughters:
@@ -1433,14 +1561,12 @@ def populate_reverse_parents(records: dict[int, NuclideRec]) -> None:
                 d_map = parent_map.setdefault(br.daughter_id, {})
                 d_map[nid] = max(d_map.get(nid, 0.0), br.branching_pct)
     for nid, rec in records.items():
-        if rec.parents:
-            continue
         pmap = parent_map.get(nid)
-        if pmap:
-            rec.parents = [
-                ParentRec(parent_id=pid, branching_pct=br)
-                for pid, br in sorted(pmap.items())
-            ]
+        rec.parents = (
+            [ParentRec(parent_id=pid, branching_pct=br) for pid, br in sorted(pmap.items())]
+            if pmap
+            else []
+        )
 
 
 def serialize_nucdb(
@@ -1894,6 +2020,7 @@ def main() -> int:
             rec.parents = []
         print(f"    Overlaid {len(ndata_records)} ndata nuclides ({replaced} replaced, {added} added).", flush=True)
 
+    apply_evaluated_isomer_branches(combined)
     populate_reverse_parents(combined)
 
     if args.endf_sfy_zip is not None:

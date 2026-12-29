@@ -604,6 +604,19 @@ impl Default for EvolveOptions {
     }
 }
 
+/// Runtime override of a nuclide's half-life and outgoing decay branches for
+/// [`DecayDb::evolve_with_overrides`].
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NuclideOverride {
+    /// Nuclide identifier to override (or introduce if absent from [`DecayDb`]).
+    pub id: NuclideId,
+    /// Half-life in seconds (`f64::INFINITY` for stable nuclides).
+    pub half_life_s: f64,
+    /// Outgoing `(daughter, branching_pct, mode_kind)` tuples (`branching_pct` in `0..=100`).
+    pub branches: Vec<(Option<NuclideId>, f64, DecayModeKind)>,
+}
+
 /// Result of evolving an [`Inventory`] over `elapsed_s` seconds via [`DecayDb::evolve`].
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -612,32 +625,92 @@ pub struct EvolveResult {
     pub elapsed_s: f64,
     /// Instantaneous atom counts $N_i(t)$ at `t = elapsed_s`.
     pub inventory: Inventory,
+    /// Instantaneous nuclear activities $A_i(t)$ in Bq at `t = elapsed_s`.
+    ///
+    /// Preserves exact secular-equilibrium activities even for ultra-short-lived
+    /// daughters whose atom count $N_i(t) = A_i(t) / \lambda_i$ underflows `f64`.
+    pub activities_bq: BTreeMap<NuclideId, f64>,
     /// Cumulative number of nuclear decays $\int_0^t A_i(\tau)\,d\tau$ of each nuclide over `[0, t]`.
     pub cumulative_decays: BTreeMap<NuclideId, f64>,
 }
 
 impl EvolveResult {
+    /// Instantaneous activity of `id` in Bq at `elapsed_s` (`0.0` if absent or stable).
+    pub fn activity_bq(&self, id: NuclideId) -> f64 {
+        self.activities_bq.get(&id).copied().unwrap_or(0.0)
+    }
+
+    /// Time-averaged activity $\frac{1}{t}\int_0^t A_i(\tau)\,d\tau$ of `id` in Bq over `[0, elapsed_s]`.
+    ///
+    /// Reduces to [`Self::activity_bq`] when `elapsed_s <= 0.0`.
+    pub fn average_activity_bq(&self, id: NuclideId) -> f64 {
+        if self.elapsed_s > 0.0 {
+            self.decays(id) / self.elapsed_s
+        } else {
+            self.activity_bq(id)
+        }
+    }
+
     /// Cumulative decays of `id` over `[0, elapsed_s]` (`0.0` if none).
     pub fn decays(&self, id: NuclideId) -> f64 {
         self.cumulative_decays.get(&id).copied().unwrap_or(0.0)
     }
 }
 
-/// Solve the coupled Bateman decay ODEs on a general acyclic decay network.
+/// Threshold $\lambda_i t > 2^{60}$ ($\approx 1.15 \times 10^{18}$ mean lifetimes) above which a
+/// nuclide is contracted via exact quasi-steady-state (QSS) secular equilibrium so scaling-and-squaring
+/// steps `s` never exceed `62` even for arbitrarily large `elapsed_s` or $\lambda_i$.
+const QSS_LAMBDA_T_THRESHOLD: f64 = 1_152_921_504_606_846_976.0; // 2^60
+
+/// Evaluate $\varphi_1(x) = \frac{1 - e^{-x}}{x}$ for $x \ge 0$ without catastrophic cancellation.
+#[inline]
+fn phi1_decay(x: f64) -> f64 {
+    if x <= 0.0 {
+        1.0
+    } else if x < 1e-4 {
+        1.0 - x * (0.5 - x * ((1.0 / 6.0) - x * (1.0 / 24.0)))
+    } else {
+        -(-x).exp_m1() / x
+    }
+}
+
+/// Solve the coupled Bateman decay ODEs on a decay network (with optional runtime overrides).
 ///
-/// Uses Van Loan (1978) scaling-and-squaring on the lower-triangular Metzler generator matrix
-/// $\mathbf{M}$ so both $\mathbf{N}(t) = \exp(t\mathbf{M})\mathbf{N}(0)$ and
-/// $\int_0^t \mathbf{N}(\tau)\,d\tau$ are computed simultaneously with zero cancellation.
-pub(crate) fn solve_bateman(
+/// Uses non-negative Van Loan (1978) scaling-and-squaring with exact diagonal anchors on
+/// lower-triangular DAGs, quasi-steady-state (QSS) secular-equilibrium contraction when
+/// $\lambda_i t > 2^{60}$, and a dense matrix-exponential fallback if user overrides contain a cycle.
+pub(crate) fn solve_bateman_with_overrides(
     db: &DecayDb,
     initial: &Inventory,
     elapsed_s: f64,
     options: EvolveOptions,
+    overrides: &[NuclideOverride],
 ) -> EvolveResult {
+    let override_map: HashMap<NuclideId, &NuclideOverride> =
+        overrides.iter().map(|ov| (ov.id, ov)).collect();
+
+    let lookup_lambda = |id: NuclideId| -> f64 {
+        if let Some(ov) = override_map.get(&id) {
+            decay_constant(ov.half_life_s)
+        } else if let Some(rec) = db.get(id) {
+            decay_constant(rec.half_life_s().value)
+        } else {
+            0.0
+        }
+    };
+
     if initial.is_empty() || !elapsed_s.is_finite() || elapsed_s <= 0.0 {
+        let mut activities_bq = BTreeMap::new();
+        for (id, n0) in initial.iter() {
+            let act = n0 * lookup_lambda(id);
+            if act > 0.0 {
+                activities_bq.insert(id, act);
+            }
+        }
         return EvolveResult {
             elapsed_s: elapsed_s.max(0.0),
             inventory: initial.clone(),
+            activities_bq,
             cumulative_decays: BTreeMap::new(),
         };
     }
@@ -655,11 +728,7 @@ pub(crate) fn solve_bateman(
     }
 
     while let Some(u) = queue.pop_front() {
-        let Some(rec) = db.get(u) else {
-            lambdas.insert(u, 0.0);
-            continue;
-        };
-        let lam = decay_constant(rec.half_life_s().value);
+        let lam = lookup_lambda(u);
         lambdas.insert(u, lam);
         if lam == 0.0 {
             continue;
@@ -667,18 +736,20 @@ pub(crate) fn solve_bateman(
 
         let mut out_edges: Vec<(NuclideId, f64)> = Vec::new();
         let mut br_sum = 0.0_f64;
-        for br in rec.daughters() {
-            if br.branching_pct < options.min_branching_pct || br.branching_pct <= 0.0 {
-                continue;
+
+        let mut push_branch = |daughter: Option<NuclideId>, branching_pct: f64, mode_kind: DecayModeKind| {
+            if !branching_pct.is_finite()
+                || branching_pct < options.min_branching_pct
+                || branching_pct <= 0.0
+                || mode_kind == DecayModeKind::SpontaneousFission
+            {
+                return;
             }
-            if br.mode_kind() == DecayModeKind::SpontaneousFission {
-                continue;
-            }
-            if let Some(d_id) = br.daughter {
+            if let Some(d_id) = daughter {
                 if d_id == u {
-                    continue;
+                    return;
                 }
-                let frac = br.branching_pct * 0.01;
+                let frac = branching_pct * 0.01;
                 br_sum += frac;
                 if let Some(existing) = out_edges.iter_mut().find(|(id, _)| *id == d_id) {
                     existing.1 += frac;
@@ -690,7 +761,18 @@ pub(crate) fn solve_bateman(
                     queue.push_back(d_id);
                 }
             }
+        };
+
+        if let Some(ov) = override_map.get(&u) {
+            for &(daughter, br_pct, mode_kind) in &ov.branches {
+                push_branch(daughter, br_pct, mode_kind);
+            }
+        } else if let Some(rec) = db.get(u) {
+            for br in rec.daughters() {
+                push_branch(br.daughter, br.branching_pct, br.mode_kind());
+            }
         }
+
         if options.normalize_branching && br_sum > 0.0 {
             for (_, frac) in &mut out_edges {
                 *frac /= br_sum;
@@ -699,7 +781,8 @@ pub(crate) fn solve_bateman(
         edges.insert(u, out_edges);
     }
 
-    // 2. Topological sort (Kahn's algorithm) so the generator matrix M is strictly lower-triangular.
+    // 2. Topological sort (Kahn's algorithm) so the generator matrix M is strictly lower-triangular
+    //    for all physical (acyclic) decay networks.
     let mut in_deg: HashMap<NuclideId, usize> = edges.keys().map(|&id| (id, 0)).collect();
     for outs in edges.values() {
         for &(v, _) in outs {
@@ -708,10 +791,14 @@ pub(crate) fn solve_bateman(
             }
         }
     }
-    let mut ready: VecDeque<NuclideId> = in_deg
-        .iter()
-        .filter_map(|(&id, &deg)| (deg == 0).then_some(id))
-        .collect();
+    let mut ready: VecDeque<NuclideId> = {
+        let mut roots: Vec<NuclideId> = in_deg
+            .iter()
+            .filter_map(|(&id, &deg)| (deg == 0).then_some(id))
+            .collect();
+        roots.sort_unstable();
+        roots.into_iter().collect()
+    };
     let mut order: Vec<NuclideId> = Vec::with_capacity(edges.len());
     while let Some(u) = ready.pop_front() {
         order.push(u);
@@ -726,32 +813,30 @@ pub(crate) fn solve_bateman(
             }
         }
     }
-    // Append any remaining nodes (defensive fallback; db is verified acyclic).
-    if order.len() < edges.len() {
-        for &id in edges.keys() {
-            if !order.contains(&id) {
-                order.push(id);
-            }
-        }
+
+    let has_cycle = order.len() < edges.len();
+    if has_cycle {
+        let mut remaining: Vec<NuclideId> = edges
+            .keys()
+            .copied()
+            .filter(|id| !order.contains(id))
+            .collect();
+        remaining.sort_unstable();
+        order.extend(remaining);
     }
 
     let n = order.len();
     let idx_of: HashMap<NuclideId, usize> =
         order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
 
-    // 3. Assemble lower-triangular generator matrix M (row-major n x n).
-    let mut m = vec![0.0_f64; n * n];
     let mut lam_vec = vec![0.0_f64; n];
+    let mut adj_idx: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
     for (i, &u) in order.iter().enumerate() {
-        let lam = lambdas.get(&u).copied().unwrap_or(0.0);
-        lam_vec[i] = lam;
-        m[i * n + i] = -lam;
+        lam_vec[i] = lambdas.get(&u).copied().unwrap_or(0.0);
         if let Some(outs) = edges.get(&u) {
             for &(v, frac) in outs {
-                if let Some(&j) = idx_of.get(&v)
-                    && j > i
-                {
-                    m[j * n + i] += lam * frac;
+                if let Some(&j) = idx_of.get(&v) {
+                    adj_idx[i].push((j, frac));
                 }
             }
         }
@@ -764,36 +849,240 @@ pub(crate) fn solve_bateman(
         }
     }
 
-    let (nt_vec, int_n_vec) = evolve_lower_triangular(&m, &n0_vec, n, elapsed_s);
+    if has_cycle {
+        // Cyclic custom-override fallback: dense n x n generator matrix exponential.
+        let mut m_dense = vec![0.0_f64; n * n];
+        for i in 0..n {
+            let lam = lam_vec[i];
+            m_dense[i * n + i] = -lam;
+            for &(j, frac) in &adj_idx[i] {
+                m_dense[j * n + i] += lam * frac;
+            }
+        }
+        let (nt_vec, int_n_vec) = evolve_dense_cyclic(&m_dense, &n0_vec, n, elapsed_s);
+        return pack_evolve_result(
+            &order,
+            &lam_vec,
+            &nt_vec,
+            &int_n_vec,
+            None,
+            elapsed_s,
+        );
+    }
+
+    // 3. Acyclic DAG: check if any node exceeds QSS_LAMBDA_T_THRESHOLD (2^60).
+    let is_qss_node = |lam: f64| -> bool {
+        let prod = lam * elapsed_s;
+        !prod.is_finite() || prod > QSS_LAMBDA_T_THRESHOLD
+    };
+    let needs_qss = lam_vec.iter().copied().any(is_qss_node);
+
+    if !needs_qss {
+        let mut m = vec![0.0_f64; n * n];
+        for i in 0..n {
+            let lam = lam_vec[i];
+            m[i * n + i] = -lam;
+            for &(j, frac) in &adj_idx[i] {
+                if j > i {
+                    m[j * n + i] += lam * frac;
+                }
+            }
+        }
+        let (nt_vec, int_n_vec) = evolve_lower_triangular(&m, &n0_vec, n, elapsed_s);
+        return pack_evolve_result(
+            &order,
+            &lam_vec,
+            &nt_vec,
+            &int_n_vec,
+            None,
+            elapsed_s,
+        );
+    }
+
+    // 4. Extreme-stiffness QSS contraction: nodes with lam * t > 2^60 are in exact secular
+    //    equilibrium on the slow timescale; contract them out so the slow matrix has s <= 62.
+    let is_qss: Vec<bool> = lam_vec.iter().copied().map(is_qss_node).collect();
+    let mut slow_nodes: Vec<usize> = Vec::new();
+    let mut slow_of: Vec<Option<usize>> = vec![None; n];
+    for (i, &qss) in is_qss.iter().enumerate() {
+        if !qss {
+            slow_of[i] = Some(slow_nodes.len());
+            slow_nodes.push(i);
+        }
+    }
+
+    let ns = slow_nodes.len();
+    let mut n0_slow = vec![0.0_f64; ns];
+    for (si, &orig_i) in slow_nodes.iter().enumerate() {
+        n0_slow[si] = n0_vec[orig_i];
+    }
+
+    // Deposit any initial atoms starting on QSS nodes directly into their first slow descendants.
+    let mut init_flow = vec![0.0_f64; n];
+    for i in 0..n {
+        if is_qss[i] {
+            init_flow[i] += n0_vec[i];
+        }
+        let f = init_flow[i];
+        if is_qss[i] && f > 0.0 {
+            for &(j, frac) in &adj_idx[i] {
+                if j > i {
+                    if let Some(sj) = slow_of[j] {
+                        n0_slow[sj] += f * frac;
+                    } else {
+                        init_flow[j] += f * frac;
+                    }
+                }
+            }
+        }
+    }
+
+    // Build contracted lower-triangular slow generator matrix M_slow (ns x ns).
+    let mut m_slow = vec![0.0_f64; ns * ns];
+    for (si, &orig_i) in slow_nodes.iter().enumerate() {
+        let lam = lam_vec[orig_i];
+        m_slow[si * ns + si] = -lam;
+        if lam == 0.0 {
+            continue;
+        }
+        let mut reach = vec![0.0_f64; n];
+        for &(j, frac) in &adj_idx[orig_i] {
+            if j > orig_i {
+                reach[j] += frac;
+            }
+        }
+        for u in (orig_i + 1)..n {
+            let r = reach[u];
+            if r == 0.0 {
+                continue;
+            }
+            if let Some(su) = slow_of[u] {
+                m_slow[su * ns + si] += lam * r;
+            } else {
+                for &(w, frac) in &adj_idx[u] {
+                    if w > u {
+                        reach[w] += r * frac;
+                    }
+                }
+            }
+        }
+    }
+
+    let (nt_slow, int_n_slow) = if ns > 0 {
+        evolve_lower_triangular(&m_slow, &n0_slow, ns, elapsed_s)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    // Reconstruct full N(t), instantaneous activities A(t), and cumulative decays D(t) in topological order.
+    let mut nt_full = vec![0.0_f64; n];
+    let mut act_full = vec![0.0_f64; n];
+    let mut decays_full = vec![0.0_f64; n];
+    let mut incoming_act = vec![0.0_f64; n];
+    let mut incoming_decays = vec![0.0_f64; n];
+
+    for i in 0..n {
+        if let Some(si) = slow_of[i] {
+            let nt = nt_slow[si].max(0.0);
+            nt_full[i] = nt;
+            act_full[i] = (lam_vec[i] * nt).max(0.0);
+            decays_full[i] = (lam_vec[i] * int_n_slow[si]).max(0.0);
+        } else {
+            // Ultra-stiff QSS node: instantaneous secular equilibrium A_i(t) = incoming_act[i],
+            // cumulative decays D_i(t) = N_i(0) + incoming_decays[i].
+            let act = incoming_act[i].max(0.0);
+            act_full[i] = act;
+            nt_full[i] = if lam_vec[i] > 0.0 {
+                act / lam_vec[i]
+            } else {
+                0.0
+            };
+            decays_full[i] = (n0_vec[i] + incoming_decays[i]).max(0.0);
+        }
+        let a_i = act_full[i];
+        let d_i = decays_full[i];
+        for &(j, frac) in &adj_idx[i] {
+            if j > i {
+                incoming_act[j] += a_i * frac;
+                incoming_decays[j] += d_i * frac;
+            }
+        }
+    }
 
     let mut inv_out = Inventory::new();
+    let mut acts_out = BTreeMap::new();
+    let mut decays_out = BTreeMap::new();
+    for (i, &id) in order.iter().enumerate() {
+        if nt_full[i] > 0.0 {
+            inv_out.add_atoms(id, nt_full[i]);
+        }
+        if act_full[i] > 0.0 {
+            acts_out.insert(id, act_full[i]);
+        }
+        if decays_full[i] > 0.0 {
+            decays_out.insert(id, decays_full[i]);
+        }
+    }
+    EvolveResult {
+        elapsed_s,
+        inventory: inv_out,
+        activities_bq: acts_out,
+        cumulative_decays: decays_out,
+    }
+}
+
+fn pack_evolve_result(
+    order: &[NuclideId],
+    lam_vec: &[f64],
+    nt_vec: &[f64],
+    int_n_vec: &[f64],
+    explicit_acts: Option<&[f64]>,
+    elapsed_s: f64,
+) -> EvolveResult {
+    let mut inv_out = Inventory::new();
+    let mut acts_out = BTreeMap::new();
     let mut decays_out = BTreeMap::new();
     for (i, &id) in order.iter().enumerate() {
         let nt = nt_vec[i].max(0.0);
         if nt > 0.0 {
             inv_out.add_atoms(id, nt);
         }
+        let act = explicit_acts
+            .map_or_else(|| lam_vec[i] * nt, |acts| acts[i])
+            .max(0.0);
+        if act > 0.0 {
+            acts_out.insert(id, act);
+        }
         let d = (lam_vec[i] * int_n_vec[i]).max(0.0);
         if d > 0.0 {
             decays_out.insert(id, d);
         }
     }
-
     EvolveResult {
         elapsed_s,
         inventory: inv_out,
+        activities_bq: acts_out,
         cumulative_decays: decays_out,
     }
 }
 
 /// Core Van Loan (1978) scaling-and-squaring solver for a lower-triangular Metzler matrix `m`
-/// ($n \times n$, row-major). Returns `(N(t), ∫₀ᵗ N(τ) dτ)`.
+/// ($n \times n$, row-major, $\|t\mathbf{M}\|_\infty \le 2^{61}$).
+///
+/// Anchors diagonals to their exact closed forms $\exp(-\lambda_i \tau_k)$ and
+/// $\tau_k \varphi_1(\lambda_i \tau_k)$ after each squaring step so off-diagonal squarings are
+/// 100% non-negative and slow parents never suffer `1.0 + tiny` precision loss.
+/// Returns `(N(t), ∫₀ᵗ N(τ) dτ)`.
 pub(crate) fn evolve_lower_triangular(
     m: &[f64],
     n0: &[f64],
     n: usize,
     t: f64,
 ) -> (Vec<f64>, Vec<f64>) {
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+
     // Compute infinity norm of t * M to select scaling s so ||H||_inf <= 0.5.
     let mut norm_inf = 0.0_f64;
     for i in 0..n {
@@ -807,7 +1096,7 @@ pub(crate) fn evolve_lower_triangular(
     }
 
     let s: u32 = if norm_inf > 0.5 {
-        (norm_inf / 0.5).log2().ceil().max(0.0) as u32
+        ((norm_inf / 0.5).log2().ceil().max(0.0) as u32).min(1020)
     } else {
         0
     };
@@ -825,15 +1114,12 @@ pub(crate) fn evolve_lower_triangular(
     // Taylor series of order 18:
     //   E0 = sum_{r=0..=18} H^r / r!
     //   I0 = dt * sum_{r=0..=18} H^r / (r + 1)!
-    // With ||H||_inf <= 0.5, the 18th term is <= 0.5^18 / 18! ≈ 6e-22 << f64::EPSILON.
     let mut e = vec![0.0_f64; n * n];
     let mut integ = vec![0.0_f64; n * n];
     let mut term = vec![0.0_f64; n * n];
     let mut next_term = vec![0.0_f64; n * n];
     for i in 0..n {
         term[i * n + i] = 1.0;
-        e[i * n + i] = 1.0;
-        integ[i * n + i] = dt;
     }
 
     for r in 1..=18_usize {
@@ -846,44 +1132,58 @@ pub(crate) fn evolve_lower_triangular(
                 let idx = i * n + j;
                 let v = next_term[idx] * inv_r;
                 term[idx] = v;
-                e[idx] += v;
-                integ[idx] += dt * v * inv_r1;
+                if i != j {
+                    e[idx] += v;
+                    integ[idx] += dt * v * inv_r1;
+                }
                 let av = v.abs();
                 if av > max_entry {
                     max_entry = av;
                 }
             }
         }
-        if max_entry < 1e-20 {
+        if max_entry < 1e-22 {
             break;
         }
     }
 
-    // Clamp tiny negative floating-point dust from alternating Taylor terms
-    for v in &mut e {
-        if *v < 0.0 && *v > -1e-15 {
-            *v = 0.0;
+    // Clamp tiny negative floating-point dust on off-diagonals and set exact closed-form diagonals.
+    for i in 0..n {
+        for j in 0..i {
+            let idx = i * n + j;
+            if e[idx] < 0.0 {
+                e[idx] = 0.0;
+            }
+            if integ[idx] < 0.0 {
+                integ[idx] = 0.0;
+            }
         }
-    }
-    for v in &mut integ {
-        if *v < 0.0 && *v > -1e-15 * dt {
-            *v = 0.0;
-        }
+        let lam_dt = (-m[i * n + i]).max(0.0) * dt;
+        e[i * n + i] = (-lam_dt).exp();
+        integ[i * n + i] = dt * phi1_decay(lam_dt);
     }
 
-    // Squaring: I_{k+1} = I_k + E_k * I_k, E_{k+1} = E_k * E_k
+    // Non-negative squaring: I_{k+1} = I_k + E_k * I_k, E_{k+1} = E_k * E_k,
+    // re-anchoring diagonals to exact closed forms at tau = 2^{k+1} * dt.
     let mut tmp_e = vec![0.0_f64; n * n];
     let mut tmp_i = vec![0.0_f64; n * n];
+    let mut tau = dt;
     for _ in 0..s {
+        tau *= 2.0;
         mul_lower(&e, &integ, &mut tmp_i, n);
         for i in 0..n {
-            for j in 0..=i {
+            for j in 0..i {
                 let idx = i * n + j;
                 integ[idx] += tmp_i[idx];
             }
         }
         mul_lower(&e, &e, &mut tmp_e, n);
         e.copy_from_slice(&tmp_e);
+        for i in 0..n {
+            let lam_tau = (-m[i * n + i]).max(0.0) * tau;
+            e[i * n + i] = (-lam_tau).exp();
+            integ[i * n + i] = tau * phi1_decay(lam_tau);
+        }
     }
 
     let mut nt = vec![0.0_f64; n];
@@ -895,6 +1195,76 @@ pub(crate) fn evolve_lower_triangular(
             let idx = i * n + j;
             s_n += e[idx] * n0_j;
             s_i += integ[idx] * n0_j;
+        }
+        nt[i] = s_n;
+        int_n[i] = s_i;
+    }
+    (nt, int_n)
+}
+
+/// Dense scaling-and-squaring fallback used only when custom user overrides form a cycle.
+fn evolve_dense_cyclic(m: &[f64], n0: &[f64], n: usize, t: f64) -> (Vec<f64>, Vec<f64>) {
+    let mut norm_inf = 0.0_f64;
+    for i in 0..n {
+        let mut row_sum = 0.0_f64;
+        for j in 0..n {
+            row_sum += (m[i * n + j] * t).abs();
+        }
+        if row_sum > norm_inf {
+            norm_inf = row_sum;
+        }
+    }
+    let s: u32 = if norm_inf > 0.5 {
+        ((norm_inf / 0.5).log2().ceil().max(0.0) as u32).min(1020)
+    } else {
+        0
+    };
+    let dt = t * 0.5_f64.powi(s as i32);
+    let h: Vec<f64> = m.iter().map(|&v| v * dt).collect();
+
+    let mut e = vec![0.0_f64; n * n];
+    let mut integ = vec![0.0_f64; n * n];
+    let mut term = vec![0.0_f64; n * n];
+    let mut next_term = vec![0.0_f64; n * n];
+    for i in 0..n {
+        term[i * n + i] = 1.0;
+        e[i * n + i] = 1.0;
+        integ[i * n + i] = dt;
+    }
+    for r in 1..=18_usize {
+        mul_dense(&term, &h, &mut next_term, n);
+        let inv_r = 1.0 / (r as f64);
+        let inv_r1 = 1.0 / ((r + 1) as f64);
+        let mut max_entry = 0.0_f64;
+        for idx in 0..(n * n) {
+            let v = next_term[idx] * inv_r;
+            term[idx] = v;
+            e[idx] += v;
+            integ[idx] += dt * v * inv_r1;
+            max_entry = max_entry.max(v.abs());
+        }
+        if max_entry < 1e-22 {
+            break;
+        }
+    }
+    let mut tmp_e = vec![0.0_f64; n * n];
+    let mut tmp_i = vec![0.0_f64; n * n];
+    for _ in 0..s {
+        mul_dense(&e, &integ, &mut tmp_i, n);
+        for idx in 0..(n * n) {
+            integ[idx] += tmp_i[idx];
+        }
+        mul_dense(&e, &e, &mut tmp_e, n);
+        e.copy_from_slice(&tmp_e);
+    }
+    let mut nt = vec![0.0_f64; n];
+    let mut int_n = vec![0.0_f64; n];
+    for i in 0..n {
+        let mut s_n = 0.0;
+        let mut s_i = 0.0;
+        for (j, &n0_j) in n0.iter().enumerate() {
+            s_n += e[i * n + j] * n0_j;
+            s_i += integ[i * n + j] * n0_j;
         }
         nt[i] = s_n;
         int_n[i] = s_i;
@@ -916,6 +1286,20 @@ fn mul_lower(a: &[f64], b: &[f64], out: &mut [f64], n: usize) {
     }
 }
 
+/// Multiply two dense `n x n` row-major matrices: `out = a * b`.
+fn mul_dense(a: &[f64], b: &[f64], out: &mut [f64], n: usize) {
+    for i in 0..n {
+        let row_i = i * n;
+        for j in 0..n {
+            let mut sum = 0.0_f64;
+            for k in 0..n {
+                sum += a[row_i + k] * b[k * n + j];
+            }
+            out[row_i + j] = sum;
+        }
+    }
+}
+
 impl DecayDb {
     /// Deterministically evolve a nuclide [`Inventory`] forward by `elapsed_s` seconds
     /// using the coupled Bateman decay equations.
@@ -925,7 +1309,19 @@ impl DecayDb {
         elapsed_s: f64,
         options: EvolveOptions,
     ) -> EvolveResult {
-        solve_bateman(self, initial, elapsed_s, options)
+        solve_bateman_with_overrides(self, initial, elapsed_s, options, &[])
+    }
+
+    /// Deterministically evolve a nuclide [`Inventory`] forward by `elapsed_s` seconds,
+    /// shadowing or extending database records with runtime [`NuclideOverride`] entries.
+    pub fn evolve_with_overrides(
+        &self,
+        initial: &Inventory,
+        elapsed_s: f64,
+        options: EvolveOptions,
+        overrides: &[NuclideOverride],
+    ) -> EvolveResult {
+        solve_bateman_with_overrides(self, initial, elapsed_s, options, overrides)
     }
 }
 
@@ -1119,5 +1515,95 @@ mod tests {
         assert_eq!(format_half_life(7200.0), "2.00 h");
         assert_eq!(format_half_life(86_400.0 * 3.0), "3.00 days");
         assert_eq!(format_half_life(31_557_600.0 * 5.0), "5.00 yr");
+    }
+
+    #[cfg(feature = "emissions")]
+    #[test]
+    fn isomer_ingrowth_overrides_and_extreme_stiff_qss_are_accurate() {
+        let db = DecayDb::all();
+        let cs137 = NuclideId::parse("Cs-137").unwrap();
+        let ba137m = NuclideId::parse("Ba-137m").unwrap();
+        let u238 = NuclideId::parse("U-238").unwrap();
+        let pa234m = NuclideId::parse("Pa-234m").unwrap();
+        let i135 = NuclideId::parse("I-135").unwrap();
+        let xe135m = NuclideId::parse("Xe-135m").unwrap();
+        let mo99 = NuclideId::parse("Mo-99").unwrap();
+        let tc99m = NuclideId::parse("Tc-99m").unwrap();
+        let th232 = NuclideId::parse("Th-232").unwrap();
+        let tl208 = NuclideId::parse("Tl-208").unwrap();
+
+        // 1. Cs-137 -> Ba-137m (94.7%) secular equilibrium after 1 h
+        let inv_cs = Inventory::new().with_activity_bq(db, cs137, 1.0).unwrap();
+        let res_cs = db.evolve(&inv_cs, 3_600.0, EvolveOptions::default());
+        assert!((res_cs.activity_bq(ba137m) - 0.947).abs() < 0.003);
+
+        // 2. U-238 -> Th-234 -> Pa-234m secular equilibrium after 10 yr
+        let inv_u = Inventory::new().with_activity_bq(db, u238, 1.0).unwrap();
+        let res_u = db.evolve(&inv_u, 10.0 * 31_557_600.0, EvolveOptions::default());
+        assert!((res_u.activity_bq(pa234m) - 1.0).abs() < 1e-3);
+
+        // 3. I-135 -> Xe-135m (16.5%) + Mo-99 -> Tc-99m (87.6%) transient equilibrium
+        let inv_i = Inventory::new().with_activity_bq(db, i135, 1.0).unwrap();
+        let res_i = db.evolve(&inv_i, 7_200.0, EvolveOptions::default());
+        assert!(res_i.activity_bq(xe135m) > 0.10);
+
+        let inv_mo = Inventory::new().with_activity_bq(db, mo99, 1.0).unwrap();
+        let res_mo = db.evolve(&inv_mo, 48.0 * 3_600.0, EvolveOptions::default());
+        let ratio_tc_mo = res_mo.activity_bq(tc99m) / res_mo.activity_bq(mo99);
+        assert!((ratio_tc_mo - 0.9638).abs() < 0.01, "got {ratio_tc_mo}");
+
+        // 4. Extreme elapsed time (1e302 s) and synthetic ultra-fast daughter (lam = 1e305 s^-1)
+        let inv_th = Inventory::new().with_activity_bq(db, th232, 1.0).unwrap();
+        let huge_s = 1e302_f64;
+        let res_huge = db.evolve(&inv_th, huge_s, EvolveOptions::default());
+        assert_eq!(res_huge.activity_bq(th232), 0.0);
+        assert_eq!(res_huge.activity_bq(tl208), 0.0);
+        let th_lam = decay_constant(db.get(th232).unwrap().half_life_s().value);
+        let expected_th_avg = 1.0 / (th_lam * huge_s);
+        assert!(
+            (res_huge.average_activity_bq(th232) - expected_th_avg).abs() / expected_th_avg
+                < 1e-12
+        );
+        assert!(
+            (res_huge.average_activity_bq(tl208) / res_huge.average_activity_bq(th232) - 0.3593)
+                .abs()
+                < 1e-4
+        );
+
+        // Runtime overrides (including ultra-fast daughter whose atoms underflow f64, plus cycle)
+        let overrides = [
+            NuclideOverride {
+                id: cs137,
+                half_life_s: std::f64::consts::LN_2,
+                branches: vec![(Some(ba137m), 100.0, DecayModeKind::IsomericTransition)],
+            },
+            NuclideOverride {
+                id: ba137m,
+                half_life_s: std::f64::consts::LN_2 / 1e305,
+                branches: vec![],
+            },
+        ];
+        let stiff_inv = Inventory::new().with_atoms(cs137, 1.0);
+        let res_stiff =
+            db.evolve_with_overrides(&stiff_inv, 100.0, EvolveOptions::default(), &overrides);
+        let expected = (-100.0_f64).exp();
+        assert!((res_stiff.activity_bq(cs137) - expected).abs() / expected < 1e-12);
+        assert!((res_stiff.activity_bq(ba137m) - expected).abs() / expected < 1e-12);
+
+        let cyclic = [
+            NuclideOverride {
+                id: cs137,
+                half_life_s: 100.0,
+                branches: vec![(Some(ba137m), 100.0, DecayModeKind::BetaMinus)],
+            },
+            NuclideOverride {
+                id: ba137m,
+                half_life_s: 50.0,
+                branches: vec![(Some(cs137), 100.0, DecayModeKind::IsomericTransition)],
+            },
+        ];
+        let res_cyc =
+            db.evolve_with_overrides(&stiff_inv, 10.0, EvolveOptions::default(), &cyclic);
+        assert!(res_cyc.activity_bq(cs137) > 0.0 && res_cyc.activity_bq(ba137m) > 0.0);
     }
 }

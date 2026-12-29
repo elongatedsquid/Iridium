@@ -688,9 +688,97 @@ impl<'a> NuclideRecordRef<'a> {
         self.emissions().any(|e| e.kind.is_photon())
     }
 
+    /// True if this nuclide or any reachable decay progeny (`branching_pct >= 0.01`) emits photons.
+    ///
+    /// Includes pure-beta parents whose short-lived daughters emit gamma or X-ray lines
+    /// (such as `Cs-137 -> Ba-137m` and `Ru-106 -> Rh-106`) while excluding pure-beta emitters
+    /// with stable daughters (`H-3`, `C-14`, `P-32`).
+    pub fn has_chain_photons(&self) -> bool {
+        if self.has_photons() {
+            return true;
+        }
+        self.db
+            .decay_chain(self.id(), 0.01)
+            .into_iter()
+            .skip(1)
+            .any(|d_id| self.db.get(d_id).is_some_and(|rec| rec.has_photons()))
+    }
+
     /// True if this nuclide has at least one emission of the given [`EmissionKind`].
     pub fn has_emission_kind(&self, kind: EmissionKind) -> bool {
         self.emissions().any(|e| e.kind == kind)
+    }
+
+    /// True if this nuclide or any reachable decay progeny (`branching_pct >= 0.01`) has an
+    /// emission of the given [`EmissionKind`].
+    pub fn has_chain_emission_kind(&self, kind: EmissionKind) -> bool {
+        if self.has_emission_kind(kind) {
+            return true;
+        }
+        self.db
+            .decay_chain(self.id(), 0.01)
+            .into_iter()
+            .skip(1)
+            .any(|d_id| {
+                self.db
+                    .get(d_id)
+                    .is_some_and(|rec| rec.has_emission_kind(kind))
+            })
+    }
+
+    /// Practical secular-equilibrium age (`10 * max_short_daughter_half_life_s`) when this
+    /// nuclide feeds short-lived progeny ($T_{1/2,D} \le 30\text{ d}$ and
+    /// $T_{1/2,\text{parent}} \ge 100 \cdot T_{1/2,D}$), stopping along any branch once an
+    /// intermediate daughter is stable or longer-lived than `30 d`.
+    ///
+    /// Examples: `Cs-137 -> Ba-137m` (`~25.6 min`), `U-238 -> Th-234 -> Pa-234m` (`~241 d`),
+    /// `Ra-226 -> Rn-222 -> Bi-214` (`~38.2 d`), `Ru-106 -> Rh-106` (`~5.0 min`), `Co-60` (`None`).
+    pub fn prompt_equilibrium_age_s(&self) -> Option<f64> {
+        const MAX_EQUILIBRIUM_DAUGHTER_HL_S: f64 = 30.0 * 86_400.0;
+        let parent_hl = self.half_life_s().value;
+        if !parent_hl.is_finite() || parent_hl <= 0.0 {
+            return None;
+        }
+
+        let mut visited = std::collections::HashSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        visited.insert(self.id());
+        for br in self.daughters() {
+            if br.branching_pct >= 0.01
+                && let Some(d_id) = br.daughter
+                && visited.insert(d_id)
+            {
+                queue.push_back(d_id);
+            }
+        }
+
+        let mut max_short_hl = 0.0_f64;
+        while let Some(cur) = queue.pop_front() {
+            let Some(rec) = self.db.get(cur) else {
+                continue;
+            };
+            let d_hl = rec.half_life_s().value;
+            if !d_hl.is_finite()
+                || d_hl <= 0.0
+                || d_hl > MAX_EQUILIBRIUM_DAUGHTER_HL_S
+                || parent_hl < 100.0 * d_hl
+            {
+                continue;
+            }
+            if d_hl > max_short_hl {
+                max_short_hl = d_hl;
+            }
+            for br in rec.daughters() {
+                if br.branching_pct >= 0.01
+                    && let Some(next_id) = br.daughter
+                    && visited.insert(next_id)
+                {
+                    queue.push_back(next_id);
+                }
+            }
+        }
+
+        (max_short_hl > 0.0).then_some(10.0 * max_short_hl)
     }
 }
 
@@ -1219,22 +1307,24 @@ mod tests {
         assert!(cs137.citation().contains("LNHB"));
         assert!((cs137.half_life_s().value - 9.473e8).abs() < 1e6);
         assert!(cs137.emissions().any(|e| {
-            e.kind == EmissionKind::Gamma
-                && (e.energy_kev.value - 661.6553).abs() < 0.01
-                && (e.intensity_pct.value - 85.01).abs() < 0.1
+            e.kind == EmissionKind::BetaMinus
+                && (e.energy_kev.value - 514.03).abs() < 1.0
+                && (e.intensity_pct.value - 94.7).abs() < 0.2
         }));
         // Cs-137 Q(beta-) ≈ 1175.63 keV (AME2020)
         let qbm = cs137.q_beta_minus_kev().expect("Cs-137 Q_beta-");
         assert!((qbm.value - 1175.63).abs() < 2.0, "got Q_beta- = {qbm}");
         assert_eq!(cs137.spin_parity(), "7/2+");
 
-        // Metastable isomer metadata: Ba-137m excitation energy ≈ 661.66 keV, Jπ = 11/2-
+        // Metastable isomer metadata: Ba-137m excitation energy ≈ 661.66 keV, Jπ = 11/2-, I_γ = 89.9%
         let ba137m = db.get_by_name("Ba-137m").expect("Ba-137m present");
         assert!((ba137m.excitation_kev().value - 661.66).abs() < 0.5);
         assert_eq!(ba137m.spin_parity(), "11/2-");
-        assert!(ba137m
-            .emissions()
-            .any(|e| (e.energy_kev.value - 661.65).abs() < 0.2));
+        assert!(ba137m.emissions().any(|e| {
+            e.kind == EmissionKind::Gamma
+                && (e.energy_kev.value - 661.657).abs() < 0.02
+                && (e.intensity_pct.value - 89.9).abs() < 0.2
+        }));
 
         // ENSDF isomer evaluation present (Ag-109m 88.034 keV IT gamma)
         let ag109m = db.get_by_name("Ag-109m").expect("Ag-109m present");
@@ -1289,7 +1379,8 @@ mod tests {
             "got FY(Xe-135)={fy_xe}"
         );
 
-        // Energy-window lookup finds Cs-137 661.7 keV gamma
+        // Energy-window lookup finds Ba-137m 661.7 keV gamma, and Cs-137 feeds Ba-137m (94.7%)
+        let ba137m_id = NuclideId::parse("Ba-137m").unwrap();
         let hits = db.emissions_in_window(
             661.66,
             0.5,
@@ -1298,21 +1389,31 @@ mod tests {
                 kinds: Some(&[EmissionKind::Gamma]),
             },
         );
-        assert!(hits.iter().any(|h| h.nuclide == cs137_id));
+        assert!(hits.iter().any(|h| h.nuclide == ba137m_id));
+        assert!(
+            cs137
+                .daughters()
+                .any(|b| b.daughter == Some(ba137m_id) && (b.branching_pct - 94.7).abs() < 0.1)
+        );
+        assert!(!cs137.has_photons());
+        assert!(cs137.has_chain_photons());
+        assert!(cs137.prompt_equilibrium_age_s().is_some());
 
-        // Dynamic decay chain traversal for Th-232
+        // Dynamic decay chain traversal for Th-232 and U-238 (including Pa-234m via Th-234)
         let th232 = NuclideId::parse("Th-232").unwrap();
         let chain = db.decay_chain(th232, 0.1);
         assert!(chain.contains(&NuclideId::parse("Ac-228").unwrap()));
         assert!(chain.contains(&NuclideId::parse("Tl-208").unwrap()));
         assert!(chain.contains(&NuclideId::parse("Pb-208").unwrap()));
+        let u238_chain = db.decay_chain(NuclideId::parse("U-238").unwrap(), 0.1);
+        assert!(u238_chain.contains(&NuclideId::parse("Pa-234m").unwrap()));
 
-        // Beta-, beta+, conversion electrons, and Auger electrons present
+        // Cs-137 has beta- lines; Ba-137m has IT gamma, X-rays, conversion electrons, and Auger electrons
         assert!(cs137.emissions().any(|e| e.kind == EmissionKind::BetaMinus));
-        assert!(cs137
+        assert!(ba137m
             .emissions()
             .any(|e| e.kind == EmissionKind::ConversionElectron));
-        assert!(cs137.emissions().any(|e| e.kind == EmissionKind::Auger));
+        assert!(ba137m.emissions().any(|e| e.kind == EmissionKind::Auger));
 
         let na22_rec = db.get_by_name("Na-22").unwrap();
         assert!(na22_rec
@@ -1512,12 +1613,15 @@ mod tests {
 
         let db = DecayDb::all();
         let cs137 = db.get_by_name("Cs-137").unwrap();
-        assert!(cs137.has_photons());
-        assert!(cs137.has_emission_kind(EmissionKind::Gamma));
+        let ba137m = db.get_by_name("Ba-137m").unwrap();
+        assert!(!cs137.has_photons());
+        assert!(cs137.has_chain_photons());
+        assert!(ba137m.has_photons());
+        assert!(ba137m.has_emission_kind(EmissionKind::Gamma));
 
         let hits = db.emissions_in_window(661.66, 1.0, EmissionFilter::photons());
         assert!(hits.iter().all(|h| h.emission.kind.is_photon()));
-        assert!(hits.iter().any(|h| h.nuclide == cs137.id()));
+        assert!(hits.iter().any(|h| h.nuclide == ba137m.id()));
 
         let cf252_id = NuclideId::parse("Cf-252").unwrap();
         let sf_yields = db.fission_yields(

@@ -69,7 +69,9 @@ pub use crate::decay_db::{
     NuclideRecordRef, ParentLink,
 };
 pub use crate::element::{Element, NuclideFraction};
-pub use crate::kinetics::{ActivityUnit, EvolveOptions, EvolveResult, Inventory, TimeUnit};
+pub use crate::kinetics::{
+    ActivityUnit, EvolveOptions, EvolveResult, Inventory, NuclideOverride, TimeUnit,
+};
 pub use crate::nstruct::Nuclide;
 pub use crate::nuclide_id::{NuclideId, NuclideIdError};
 pub use crate::nuclidedata::lang::Lang;
